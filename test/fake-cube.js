@@ -13,12 +13,12 @@ function fakeCube(port) {
     { typ: 2, rf: '0a0006', raum: 3, name: 'HT Bad' }, { typ: 5, rf: '0a0007', raum: 0, name: 'Eco-Taster' },
   ];
   for (const g of geraete) Object.assign(g, { programm: woche(), soll: 21, modus: 0, ventil: 30, ist: 20.5, konfig: [21, 17, 30.5, 4.5, 0, 12, 15] });
-  const st = { duty: 10, befehle: [], geraete, verbindungen: 0 };
+  const st = { duty: 10, befehle: [], geraete, raeume, verbindungen: 0, zeilen: [], anlernbar: [] };
 
   const rfB = (rf) => Buffer.from(rf, 'hex');
   function mDaten() {
     const t = [Buffer.from([0x56, 0x02, raeume.length])];
-    for (const [id, name] of raeume) { const n = Buffer.from(name, 'utf8'); t.push(Buffer.from([id, n.length]), n, rfB(geraete.find((g) => g.raum === id).rf)); }
+    for (const [id, name, rf] of raeume) { const n = Buffer.from(name, 'utf8'); t.push(Buffer.from([id, n.length]), n, rfB(rf || geraete.find((g) => g.raum === id).rf)); }
     t.push(Buffer.from([geraete.length]));
     for (const g of geraete) { const n = Buffer.from(g.name, 'utf8'); t.push(Buffer.from([g.typ]), rfB(g.rf), Buffer.from('MEQ' + g.rf.slice(0, 7).padEnd(7, '0')), Buffer.from([n.length]), n, Buffer.from([g.raum])); }
     t.push(Buffer.from([1]));
@@ -64,6 +64,9 @@ function fakeCube(port) {
       const tagNr = parseInt(hex.slice(20, 22), 16); const tag = Object.keys(W.MAX_TAG).find((k) => W.MAX_TAG[k] === tagNr);
       const slots = []; for (let i = 22; i < hex.length; i += 4) { const w = parseInt(hex.slice(i, i + 4), 16); slots.push({ temp: (w >> 9) / 2, bis: (w & 0x1ff) * 5 }); }
       for (const g of ziel) g.programm[tag] = W.slotsZuPunkte(slots);
+    } else if (cmd === '22') {
+      const raum = parseInt(hex.slice(20, 22), 16);
+      for (const g of geraete.filter((x) => x.rf === rf)) g.raum = raum;
     } else if (cmd === '11') {
       const v = Buffer.from(hex.slice(20), 'hex');
       for (const g of ziel) g.konfig = [v[0] / 2, v[1] / 2, v[2] / 2, v[3] / 2, v[4] / 2 - 3.5, v[5] / 2, v[6] * 5];
@@ -83,7 +86,30 @@ function fakeCube(port) {
       puf += d.toString('latin1'); let i;
       while ((i = puf.indexOf('\n')) >= 0) {
         const z = puf.slice(0, i).trim(); puf = puf.slice(i + 1);
+        st.zeilen.push(z);
         if (z === 'l:') w('L:' + lDaten());
+        else if (z.startsWith('n:')) {   // Anlernen: nach 300 ms ein Gerät aus st.anlernbar melden, dann Ende
+          setTimeout(() => {
+            for (const g of st.anlernbar.splice(0)) w('N:' + Buffer.concat([Buffer.from([g.typ]), rfB(g.rf), Buffer.from(g.serial, 'latin1'), Buffer.from([0, 0, 0])]).toString('base64'));
+          }, 300);
+        } else if (z === 'x:') w('N:');
+        else if (z.startsWith('m:')) {     // Metadaten: Räume und Namen/Zuordnung der Geräte übernehmen
+          const u = Buffer.from(z.split(',')[1], 'base64'); let o = 2;
+          const nr = u[o++]; raeume.length = 0;
+          for (let i = 0; i < nr; i++) { const id = u[o++]; const l = u[o++]; const name = u.slice(o, o + l).toString('utf8'); o += l; const rf = u.slice(o, o + 3).toString('hex'); o += 3; raeume.push([id, name, rf]); }
+          const ng = u[o++]; const neu = [];
+          for (let i = 0; i < ng; i++) {
+            const typ = u[o++]; const rf = u.slice(o, o + 3).toString('hex'); o += 3; o += 10; const l = u[o++]; const name = u.slice(o, o + l).toString('utf8'); o += l; const raum = u[o++];
+            const alt = geraete.find((x) => x.rf === rf) || { programm: Object.fromEntries(W.TAGE.map((t) => [t, [['06:00', 21], ['22:00', 17]]])), soll: 21, modus: 0, ventil: 0, ist: 20, konfig: [21, 17, 30.5, 4.5, 0, 12, 15] };
+            neu.push(Object.assign(alt, { typ, rf, name, raum }));
+          }
+          geraete.length = 0; geraete.push(...neu);
+          w('A:');
+        } else if (z.startsWith('t:')) {
+          const rf = Buffer.from(z.split(',')[2], 'base64').toString('hex');
+          const i = geraete.findIndex((x) => x.rf === rf); if (i >= 0) geraete.splice(i, 1);
+          w('A:');
+        }
         else if (z.startsWith('s:')) { befehl(Buffer.from(z.slice(2), 'base64').toString('hex')); w(`S:${st.duty.toString(16).padStart(2, '0')},${st.duty > 100 ? 1 : 0},31`); }
       }
     });

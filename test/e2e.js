@@ -85,6 +85,38 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok(st.befehle.every((b) => b.slice(-2) === (0x40 | 34).toString(16)), 'Eco 17 °C manuell');
     await api('POST', '/api/haus/modus', { modus: 'auto' });
     assert.ok(st.befehle.slice(3).every((b) => b.slice(-2) === '00'));
+    // Anlernen: neues Heizkörperthermostat, neuer Raum „Büro“, verbinden, umbenennen, Reihenfolge, entfernen
+    st.anlernbar.push({ typ: 1, rf: '0a0010', serial: 'MEQ0000010' });
+    await api('POST', '/api/anlernen', { sek: 30 });
+    await warte(700);
+    z = await api('GET', '/api/zustand');
+    assert.deepStrictEqual(z.neue.map((g) => g.rf), ['0a0010'], 'neues Gerät gemeldet');
+    await api('DELETE', '/api/anlernen');
+    await warte(300);
+    z = await api('GET', '/api/zustand');
+    assert.strictEqual(z.anlernen, null, 'Anlernen beendet');
+    st.befehle.length = 0;
+    await api('POST', '/api/geraet/0a0010/zuordnen', { neuerRaum: 'Büro', name: 'HT Büro' });
+    assert.strictEqual(st.befehle[0].slice(4, 6), '22', 'SetGroupId zuerst');
+    assert.strictEqual(st.geraete.find((g) => g.rf === '0a0010').raum, 4);
+    z = await api('GET', '/api/zustand');
+    assert.ok(z.raeume.some((r) => r.name === 'Büro'), 'Raum Büro da');
+    assert.strictEqual(z.neue.length, 0);
+    // ins Bad umziehen: alte Partner lösen (Büro hat keine), neue verbinden (Bad hat 1 Gerät → 2 Befehle)
+    st.befehle.length = 0;
+    await api('POST', '/api/geraet/0a0010/zuordnen', { raum: 3 });
+    assert.deepStrictEqual(st.befehle.map((b) => b.slice(4, 6)), ['22', '20', '20']);
+    z = await api('GET', '/api/zustand');
+    assert.ok(!z.raeume.some((r) => r.name === 'Büro'), 'leerer Raum fällt weg');
+    await api('PUT', '/api/geraet/0a0010/name', { name: 'HT Bad 2' });
+    assert.strictEqual(st.geraete.find((g) => g.rf === '0a0010').name, 'HT Bad 2');
+    await api('PUT', '/api/raum/3/name', { name: 'Badezimmer' });
+    await api('PUT', '/api/reihenfolge', { ids: [3, 1, 2] });
+    z = await api('GET', '/api/zustand');
+    assert.deepStrictEqual(z.raeume.map((r) => r.name), ['Badezimmer', 'Wohnzimmer', 'Küche']);
+    await api('DELETE', '/api/geraet/0a0010');
+    assert.ok(!st.geraete.some((g) => g.rf === '0a0010'));
+    assert.ok(st.zeilen.some((x) => x.startsWith('t:01,1,')));
     // Verlauf
     const v = await api('GET', '/api/verlauf?stunden=24');
     assert.ok(v.punkte.length >= 1 && v.punkte[0].r['1'].length === 3);

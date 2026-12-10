@@ -139,10 +139,68 @@ function setzeTag(rf, raum, tag, punkte) {
   return sBefehl(W.wochenprofilHex(pruefeRf(rf), raum, tag, W.punkteZuSlots(punkte)));
 }
 
+// ---------------- Anlernen und Ordnen ----------------
+const TYPNR = Object.fromEntries(Object.entries(TYP).map(([k, v]) => [v, Number(k)]));
+
+/** Anlernmodus des Cube für sek Sekunden („n:003c“); der Cube meldet jedes neue Gerät mit „N:<base64>“, am Ende „N:“ */
+function anlernen(sek = 60) {
+  const s = Math.round(Number(sek));
+  if (!(s >= 10 && s <= 300)) throw new Error('Anlernen: 10–300 Sekunden');
+  return 'n:' + s.toString(16).padStart(4, '0') + '\r\n';
+}
+const anlernenStopp = () => 'x:\r\n';
+
+/** „N:“ → neues Gerät {typ, rf, serial} oder null (Anlernen beendet) */
+function leseN(payload) {
+  if (!payload) return null;
+  const b = Buffer.from(payload, 'base64');
+  if (b.length < 14) return null;
+  return { typ: TYP[b[0]] || 'unbekannt', rf: rfHex(b, 1), serial: b.slice(4, 14).toString('latin1') };
+}
+
+/** Gerät einem Raum (Gruppe) zuordnen – Befehl SetGroupId (0x22) */
+function gruppeSetzen(rf, raum) {
+  if (!(raum >= 1 && raum <= 254)) throw new Error('Ungültiger Raum');
+  return sBefehl('000022000000' + pruefeRf(rf) + '00' + hex2(raum));
+}
+
+/** Partner im selben Raum verbinden (0x20) bzw. lösen (0x21): Wandthermostat ↔ Heizkörper ↔ Fensterkontakt */
+function partner(rf, raum, partnerRf, partnerTyp, weg = false) {
+  const t = TYPNR[partnerTyp];
+  if (t === undefined) throw new Error('Unbekannter Gerätetyp ' + partnerTyp);
+  return sBefehl('0000' + (weg ? '21' : '20') + '000000' + pruefeRf(rf) + hex2(raum) + pruefeRf(partnerRf) + hex2(t));
+}
+
+/** Gerät aus dem Cube entfernen (setzt es auf Werkseinstellung) – Antwort „A:“ */
+const geraetLoeschen = (rf) => 't:01,1,' + b64(pruefeRf(rf)) + '\r\n';
+
+/** Räume und Geräte (Namen, Zuordnung) in den Cube schreiben – Zeilen „m:NN,<base64>“, je Zeile Antwort „A:“.
+ *  Aufbau wie die M-Daten: 0x56 0x02, Räume (id, Name, RF des führenden Geräts), Geräte (Typ, RF, Seriennr., Name, Raum), 0x01 */
+function baueM(raeume, geraete) {
+  if (raeume.length > 20) throw new Error('Höchstens 20 Räume');
+  if (geraete.length > 140) throw new Error('Höchstens 140 Geräte');
+  const name = (n) => { const b = Buffer.from(String(n).slice(0, 32), 'utf8'); return Buffer.concat([Buffer.from([b.length]), b]); };
+  const t = [Buffer.from([0x56, 0x02, raeume.length])];
+  for (const r of [...raeume].sort((a, b) => a.id - b.id)) t.push(Buffer.from([r.id]), name(r.name), Buffer.from(pruefeRf(r.rf), 'hex'));
+  t.push(Buffer.from([geraete.length]));
+  for (const g of geraete) {
+    const typ = TYPNR[g.typ];
+    if (typ === undefined) throw new Error('Unbekannter Gerätetyp ' + g.typ);
+    const serial = Buffer.alloc(10, 0x20); serial.write(String(g.serial || '').slice(0, 10), 'latin1');
+    t.push(Buffer.from([typ]), Buffer.from(pruefeRf(g.rf), 'hex'), serial, name(g.name), Buffer.from([g.raum || 0]));
+  }
+  t.push(Buffer.from([1]));
+  const s = Buffer.concat(t).toString('base64');
+  const zeilen = [];
+  for (let i = 0; i * 1900 < s.length; i++) zeilen.push('m:' + String(i).padStart(2, '0') + ',' + s.slice(i * 1900, (i + 1) * 1900) + '\r\n');
+  return zeilen;
+}
+
 /** Antwort „S:duty,verworfen,frei“ */
 function leseS(payload) {
   const t = payload.split(',');
   return { duty: parseInt(t[0], 16), verworfen: t[1] === '1', frei: parseInt(t[2], 16) };
 }
 
-module.exports = { TYP, MODI, leseH, leseM, leseC, leseL, leseS, leseDatum, baueDatum, setzeTemperatur, setzeKonfig, setzeTag, W };
+module.exports = { TYP, TYPNR, MODI, leseH, leseM, leseC, leseL, leseS, leseN, leseDatum, baueDatum, setzeTemperatur, setzeKonfig, setzeTag,
+  anlernen, anlernenStopp, gruppeSetzen, partner, geraetLoeschen, baueM, W };

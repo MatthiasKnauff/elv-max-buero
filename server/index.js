@@ -124,6 +124,13 @@ const routen = [
   ['POST', /^\/api\/plan\/einlesen$/, () => heizung.einlesen()],
   ['POST', /^\/api\/plan\/senden$/, () => { heizung.zustand.versuche = {}; heizung.planAbgleich(); return { ok: true }; }],
   ['PUT', /^\/api\/geraet\/([0-9a-f]{6})\/konfig$/, async (m, b) => { await heizung.konfigSetzen(m[1], b); }],
+  ['POST', /^\/api\/anlernen$/, (m, b) => { heizung.anlernen(b.sek); }],
+  ['DELETE', /^\/api\/anlernen$/, async () => { await heizung.anlernenStopp(); }],
+  ['POST', /^\/api\/geraet\/([0-9a-f]{6})\/zuordnen$/, async (m, b) => { await heizung.zuordnen(m[1], b); }],
+  ['PUT', /^\/api\/geraet\/([0-9a-f]{6})\/name$/, async (m, b) => { await heizung.geraetUmbenennen(m[1], b.name); }],
+  ['DELETE', /^\/api\/geraet\/([0-9a-f]{6})$/, async (m) => { await heizung.geraetEntfernen(m[1]); }],
+  ['PUT', /^\/api\/raum\/(\d+)\/name$/, async (m, b) => { await heizung.raumUmbenennen(Number(m[1]), b.name); }],
+  ['PUT', /^\/api\/reihenfolge$/, (m, b) => { heizung.reihenfolgeSetzen(b.ids || []); }],
   ['GET', /^\/api\/verlauf$/, (m, b, url) => heizung.verlauf(Math.min(24 * 31, Math.max(1, Number(url.searchParams.get('stunden')) || 24)))],
 ];
 

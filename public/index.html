@@ -68,6 +68,20 @@
   .geraet { display:grid; gap:4px; align-content:start; }
   .geraet .kopfzeile { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
   .geraet .typ { font-size:12px; color:var(--muted); }
+  .ordnen select, .ordnen input[type=text] { border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; min-width:0; }
+  .ordnen { display:grid; grid-template-columns:1fr; gap:6px; margin-top:8px; }
+  .ordnen .klein.voll { justify-self:end; order:9; }
+  .klein { border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 11px; font-size:13px; }
+  .klein.rot { color:var(--err); border-color:#fecaca; }
+  .klein.voll { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .raumzeile { display:grid; grid-template-columns:auto 1fr auto auto; gap:6px; align-items:center; padding:5px 0; border-bottom:1px solid var(--line); }
+  .raumzeile:last-child { border-bottom:0; }
+  .raumzeile input { border:1px solid transparent; border-radius:8px; padding:6px; background:transparent; }
+  .raumzeile input:focus { border-color:var(--line); background:#fff; }
+  .anleitung { font-size:13px; color:var(--muted); margin:6px 0 10px; padding-left:18px; }
+  .anleitung li { margin-bottom:3px; }
+  .lernt { background:#fff7ed; border:1px solid #fdba74; }
+  .neu-geraet { border:2px solid #fdba74; }
   .werte { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px,1fr)); gap:8px; margin-top:8px; }
   .werte label { font-size:12px; color:var(--muted); display:grid; gap:3px; }
   .werte input { padding:7px 8px; }
@@ -316,9 +330,44 @@
 
   // ---------------------------------------------------------------- Geräte
   const KONFIG = [['komfort', 'Komfort °C', 0.5], ['eco', 'Eco °C', 0.5], ['min', 'Minimum °C', 0.5], ['max', 'Maximum °C', 0.5], ['offset', 'Offset °C', 0.5], ['fensterTemp', 'Fenster auf °C', 0.5], ['fensterDauer', 'Fenster auf min', 5]];
+  // Anlernen, Räume ordnen, Geräte zuordnen
+  const raumAuswahl = (aktuell, mitNeu) => `<select data-raumwahl>${zustand.raeume.map((r) => `<option value="${r.id}" ${r.id === aktuell ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
+    ${mitNeu ? `<option value="neu" ${aktuell == null ? 'selected' : ''}>＋ Neuer Raum …</option>` : ''}</select>`;
+  function anlernKarte() {
+    const a = zustand.anlernen;
+    const rest = a ? Math.max(0, Math.round((a.bis - Date.now()) / 1000)) : 0;
+    return `<div class="card ${a ? 'lernt' : ''}"><div class="label">Geräte anlernen</div>
+      ${a ? `<b>Der Cube lernt an – noch <span id="lernRest">${rest}</span> s</b>` : 'Neue Thermostate, Wandthermostate, Fensterkontakte oder den Eco-Taster mit dem Cube koppeln.'}
+      <ol class="anleitung">
+        <li>„Anlernen starten“ drücken – der Cube wartet 60 Sekunden.</li>
+        <li>Heizkörper- und Wandthermostat: Boost-Taste etwa 3 Sekunden halten, bis ein Countdown läuft.</li>
+        <li>Fensterkontakt und Eco-Taster: die Anlerntaste (Fensterkontakt: kleines Loch, mit Kugelschreiber) kurz drücken.</li>
+        <li>Das Gerät erscheint unten als „Neu angelernt“ – dort Raum und Namen wählen.</li></ol>
+      ${a ? '<button class="knopf zwei" data-anlernen="stopp">Anlernen beenden</button>' : '<button class="knopf" data-anlernen="start">Anlernen starten</button>'}</div>`;
+  }
+  function neuKarten() {
+    return (zustand.neue || []).map((g) => `<div class="card geraet neu-geraet" data-rf="${g.rf}"><div class="kopfzeile"><b>Neu angelernt</b><span class="typ">${TYPNAME[g.typ] || g.typ}</span></div>
+      <div class="typ">${esc(g.serial)} · ${g.rf}</div>
+      ${g.typ === 'eco_taster' ? '<div class="typ">Der Eco-Taster gilt für das ganze Haus.</div>' : ''}
+      <div class="ordnen">${g.typ === 'eco_taster' ? '' : raumAuswahl(null, true)}
+        <input type="text" class="neuraum" data-neuraum placeholder="Name des neuen Raums" ${g.typ === 'eco_taster' ? 'hidden' : ''}>
+        <input type="text" data-name placeholder="Name des Geräts (optional)">
+        <button class="klein voll" data-zuordnen="${g.rf}">In den Raum übernehmen</button></div>
+      <div style="margin-top:6px"><button class="klein rot" data-entfernen="${g.rf}">Verwerfen</button></div></div>`).join('');
+  }
+  function raeumeKarte() {
+    if (!zustand.raeume.length) return '';
+    const anz = (id) => zustand.geraete.filter((g) => g.raum === id).length;
+    return `<div class="card"><div class="label">Räume ordnen</div>
+      ${zustand.raeume.map((r, i) => `<div class="raumzeile" data-raum="${r.id}">
+        <span class="typ">${anz(r.id)} Gerät${anz(r.id) === 1 ? "" : "e"}</span><input type="text" data-raumname value="${esc(r.name)}" aria-label="Name des Raums">
+        <button class="klein" data-hoch="${i}" ${i ? '' : 'disabled'} aria-label="nach oben">↑</button>
+        <button class="klein" data-runter="${i}" ${i < zustand.raeume.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button></div>`).join('')}
+      <div class="typ" style="margin-top:6px">Namen ändern: hineinklicken, Enter. Die Reihenfolge gilt für die ganze App.</div></div>`;
+  }
   function zeichneGeraete() {
     const el = $('tab-geraete');
-    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    if (el.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     const c = zustand.cube;
     const cubeKarte = `<div class="card"><div class="label">MAX! Cube</div><div class="status">
       <span class="${c.verbunden ? '' : 'schlecht'}">${c.verbunden ? 'verbunden' : 'nicht verbunden' + (c.fehler ? ': ' + esc(c.fehler) : '')}</span>
@@ -340,10 +389,57 @@
         `<label>${name}<input type="number" inputmode="decimal" step="${step}" data-k="${key}" value="${k[key]}" ${editierbar ? '' : 'disabled'}></label>`).join('')}</div>
         ${editierbar ? `<button class="knopf zwei" style="margin-top:10px;padding:9px" data-speichern="${g.rf}">Einstellungen senden</button>` : '<div style="font-size:12px;color:var(--muted);margin-top:6px">Werte des Wandthermostats lassen sich nur am Gerät ändern.</div>'}` : '';
       return `<div class="card geraet" data-rf="${g.rf}"><div class="kopfzeile"><b>${esc(g.name)}</b><span class="typ">${esc(g.raumName)}</span></div>
-        <div class="typ">${TYPNAME[g.typ] || g.typ} · ${esc(g.serial)} · ${g.rf}</div><div class="status">${status.join('')}</div>${werte}</div>`;
+        <div class="typ">${TYPNAME[g.typ] || g.typ} · ${esc(g.serial)} · ${g.rf}</div><div class="status">${status.join('')}</div>${werte}
+        <details style="margin-top:8px"><summary class="typ" style="cursor:pointer">Raum, Name, entfernen …</summary>
+          <div class="ordnen">${g.typ === 'eco_taster' ? '<span class="typ">gilt für das ganze Haus</span>' : raumAuswahl(g.raum, true)}
+            <input type="text" class="neuraum" data-neuraum placeholder="Name des neuen Raums" hidden>
+            <input type="text" data-name value="${esc(g.name)}" aria-label="Name des Geräts">
+            <button class="klein voll" data-zuordnen="${g.rf}">Übernehmen</button></div>
+          <div style="margin-top:6px"><button class="klein rot" data-entfernen="${g.rf}">Gerät entfernen …</button></div></details></div>`;
     }).join('');
-    el.innerHTML = `<div class="grid">${cubeKarte}${karten}</div>`;
+    el.innerHTML = `<div class="grid">${anlernKarte()}${neuKarten()}${raeumeKarte()}${cubeKarte}${karten}</div>`;
+    el.querySelectorAll('.neu-geraet [data-raumwahl]').forEach((w) => { w.closest('.ordnen').querySelector('[data-neuraum]').hidden = w.value !== 'neu'; });
   }
+  // während des Anlernens: Sekunden zählen und alle 2 s nachsehen, ob ein Gerät gekommen ist
+  let lernTakt = 0;
+  setInterval(() => {
+    if (!zustand || !zustand.anlernen) return;
+    const r = $('lernRest'); if (r) r.textContent = Math.max(0, Math.round((zustand.anlernen.bis - Date.now()) / 1000));
+    if (++lernTakt % 2 === 0) laden().catch(() => {});
+  }, 1000);
+  $('tab-geraete').addEventListener('change', (e) => {
+    const w = e.target.closest('[data-raumwahl]'); if (!w) return;
+    const n = w.closest('.ordnen').querySelector('[data-neuraum]'); n.hidden = w.value !== 'neu'; if (!n.hidden) n.focus();
+  });
+  $('tab-geraete').addEventListener('keydown', (e) => {
+    const i = e.target.closest('[data-raumname]'); if (!i || e.key !== 'Enter') return;
+    e.preventDefault(); const id = i.closest('[data-raum]').dataset.raum;
+    i.blur(); ausfuehren(() => api(`/raum/${id}/name`, 'PUT', { name: i.value }), 'Raum umbenannt');
+  });
+  let entfernenFrage = null;
+  $('tab-geraete').addEventListener('click', (e) => {
+    const an = e.target.closest('[data-anlernen]');
+    if (an) { ausfuehren(() => an.dataset.anlernen === 'start' ? api('/anlernen', 'POST', { sek: 60 }) : api('/anlernen', 'DELETE'), an.dataset.anlernen === 'start' ? 'Anlernen läuft – jetzt am Gerät die Taste drücken' : 'Anlernen beendet'); return; }
+    const z = e.target.closest('[data-zuordnen]');
+    if (z) {
+      const box = z.closest('.ordnen'); const w = box.querySelector('[data-raumwahl]');
+      const b = { name: box.querySelector('[data-name]').value.trim() };
+      if (w && w.value === 'neu') b.neuerRaum = box.querySelector('[data-neuraum]').value.trim(); else if (w) b.raum = Number(w.value);
+      if (w && w.value === 'neu' && !b.neuerRaum) { toast('Bitte einen Namen für den neuen Raum', true); return; }
+      ausfuehren(() => api(`/geraet/${z.dataset.zuordnen}/zuordnen`, 'POST', b), 'Gerät zugeordnet – Funkbefehle gesendet'); return;
+    }
+    const x = e.target.closest('[data-entfernen]');
+    if (x) {   // zweimal klicken: erst fragen, dann entfernen
+      if (entfernenFrage !== x.dataset.entfernen) { entfernenFrage = x.dataset.entfernen; x.textContent = 'Wirklich entfernen? Das Gerät geht auf Werkseinstellung – nochmal klicken'; return; }
+      entfernenFrage = null; ausfuehren(() => api(`/geraet/${x.dataset.entfernen}`, 'DELETE'), 'Gerät entfernt'); return;
+    }
+    const h = e.target.closest('[data-hoch],[data-runter]');
+    if (h) {
+      const ids = zustand.raeume.map((r) => r.id); const i = Number(h.dataset.hoch ?? h.dataset.runter); const j = h.dataset.hoch !== undefined ? i - 1 : i + 1;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      ausfuehren(() => api('/reihenfolge', 'PUT', { ids }));
+    }
+  });
   $('tab-geraete').onclick = (e) => {
     const b = e.target.closest('[data-speichern]'); if (!b) return;
     const karte = b.closest('[data-rf]'); const k = {};

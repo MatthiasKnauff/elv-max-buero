@@ -21,6 +21,12 @@ class Heizung {
     this.planStatus = {};       // raumId → tag → ok | offen | fehler
     this.planMeldung = '';
     this._uebertragung = false;
+    this.neue = this._lies('neue-geraete.json') || [];        // angelernt, noch keinem Raum zugeordnet
+    this.reihenfolge = this._lies('reihenfolge.json') || [];   // Raum-IDs in der Reihenfolge der Anzeige
+    cube.on('neu', (g) => {
+      if (this.cube.geraete.some((x) => x.rf === g.rf) || this.neue.some((x) => x.rf === g.rf)) return;
+      this.neue.push({ ...g, zeit: Date.now() }); this._schreib('neue-geraete.json', this.neue); this.cube.emit('zustand');
+    });
     cube.on('verbunden', () => {
       if (!this.plan) { try { this.einlesen(); } catch (e) { this.planMeldung = e.message; } }
       this.planAbgleich();
@@ -63,10 +69,134 @@ class Heizung {
     const c = this.cube;
     return {
       cube: { verbunden: c.verbunden, duty: c.duty, frei: c.info ? c.info.frei : null, firmware: c.info ? c.info.firmware : null, aktualisiert: c.aktualisiert, fehler: c.fehler, wartend: c.wartend() },
-      raeume: c.raeume.map((r) => this.raum(r.id)).filter(Boolean),
+      raeume: this.raeumeGeordnet().map((r) => this.raum(r.id)).filter(Boolean),
+      anlernen: c.lernt ? { bis: c.lernt.bis } : null,
+      neue: this.neue,
       geraete: c.geraete.map((g) => ({ ...g, raumName: (c.raeume.find((r) => r.id === g.raum) || {}).name || '–', live: c.live[g.rf] || null, konfig: (c.konfig[g.rf] || {}).konfig || null })),
       plan: { meldung: this.planMeldung, vorhanden: !!this.plan },
     };
+  }
+
+  /** Räume in der eigenen Reihenfolge (neue hinten) */
+  raeumeGeordnet() {
+    const pos = (id) => { const i = this.reihenfolge.indexOf(id); return i < 0 ? 1000 + id : i; };
+    return [...this.cube.raeume].sort((a, b) => pos(a.id) - pos(b.id));
+  }
+
+  // ---------------------------------------------------------------- Anlernen und Ordnen
+  anlernen(sek) { this.cube.anlernen(Number(sek) || 60); }
+  async anlernenStopp() { await this.cube.anlernenStopp(); }
+
+  /** Räume und Geräte (Namen, Zuordnung) in den Cube schreiben und die eigene Sicht gleich nachführen */
+  async _metaSchreiben(raeume, geraete) {
+    for (const z of P.baueM(raeume, geraete)) await this.cube.senden(z);
+    this.cube.raeume = raeume; this.cube.geraete = geraete;
+    this.cube.emit('zustand');
+    setTimeout(() => this.cube.neuEinlesen(), 3000);   // Bestätigung: Cube liefert die M-Daten neu
+  }
+
+  _fuehrend(geraete) {
+    const t = geraete.filter((g) => THERMOSTAT.includes(g.typ));
+    return (t.find((g) => g.typ === 'wand') || t[0] || geraete[0] || {}).rf;
+  }
+
+  /** Raumliste so bauen, dass jeder Raum sein führendes Gerät hat; leere Räume fallen weg */
+  _raeumeNeu(raeume, geraete) {
+    return raeume.map((r) => ({ ...r, rf: this._fuehrend(geraete.filter((g) => g.raum === r.id)) || r.rf }))
+      .filter((r) => geraete.some((g) => g.raum === r.id));
+  }
+
+  /**
+   * Gerät (angelernt oder vorhanden) einem Raum zuordnen: {raum: id} oder {neuerRaum: "Name"}, optional {name}.
+   * Funk: SetGroupId, im alten Raum Partner lösen, im neuen Raum mit allen Geräten verbinden – dann Namen/Zuordnung in den Cube.
+   */
+  async zuordnen(rf, { raum, neuerRaum, name }) {
+    const vorhanden = this.cube.geraete.find((g) => g.rf === rf);
+    const neu = this.neue.find((g) => g.rf === rf);
+    const g = vorhanden || neu;
+    if (!g) throw new Error('Unbekanntes Gerät');
+    await this.cube.anlernenStopp();   // solange der Cube anlernt, nimmt er keine Funkbefehle
+    let raeume = this.cube.raeume.map((r) => ({ ...r }));
+    let ziel;
+    if (g.typ === 'eco_taster') ziel = 0;    // der Eco-Taster gilt für das ganze Haus
+    else if (neuerRaum) {
+      const n = String(neuerRaum).trim();
+      if (!n) throw new Error('Bitte einen Namen für den neuen Raum');
+      if (raeume.length >= 20) throw new Error('Der Cube kennt höchstens 20 Räume');
+      ziel = Math.max(0, ...raeume.map((r) => r.id)) + 1;
+      raeume.push({ id: ziel, name: n.slice(0, 32), rf });
+    } else {
+      ziel = Number(raum);
+      if (!raeume.some((r) => r.id === ziel)) throw new Error('Unbekannter Raum');
+    }
+    const alt = vorhanden ? vorhanden.raum : 0;
+    const funk = !['cube', 'eco_taster'].includes(g.typ);
+    if (funk && alt && alt !== ziel) {
+      for (const p of this.geraeteVon(alt).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
+        await this._senden(P.partner(rf, alt, p.rf, p.typ, true));
+        await this._senden(P.partner(p.rf, alt, rf, g.typ, true));
+      }
+    }
+    if (funk && ziel && alt !== ziel) {
+      await this._senden(P.gruppeSetzen(rf, ziel));
+      for (const p of this.geraeteVon(ziel).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
+        await this._senden(P.partner(rf, ziel, p.rf, p.typ));
+        await this._senden(P.partner(p.rf, ziel, rf, g.typ));
+      }
+    }
+    const eintrag = { typ: g.typ, rf, serial: g.serial, name: (name && String(name).trim()) || g.name || this._standardName(g, raeume, ziel), raum: ziel };
+    const geraete = vorhanden ? this.cube.geraete.map((x) => (x.rf === rf ? eintrag : x)) : [...this.cube.geraete, eintrag];
+    await this._metaSchreiben(this._raeumeNeu(raeume, geraete), geraete);
+    if (neu) { this.neue = this.neue.filter((x) => x.rf !== rf); this._schreib('neue-geraete.json', this.neue); }
+    this.log(`Gerät ${eintrag.name} (${rf}) → Raum ${ziel}`);
+  }
+
+  _standardName(g, raeume, ziel) {
+    const kurz = { heizkoerper: 'Heizkörper', heizkoerper_plus: 'Heizkörper', wand: 'Wandthermostat', fensterkontakt: 'Fenster', eco_taster: 'Eco-Taster' }[g.typ] || 'Gerät';
+    const r = raeume.find((x) => x.id === ziel);
+    return r ? `${kurz} ${r.name}` : kurz;
+  }
+
+  async geraetUmbenennen(rf, name) {
+    const n = String(name || '').trim(); if (!n) throw new Error('Bitte einen Namen');
+    if (!this.cube.geraete.some((g) => g.rf === rf)) throw new Error('Unbekanntes Gerät');
+    const geraete = this.cube.geraete.map((g) => (g.rf === rf ? { ...g, name: n.slice(0, 32) } : g));
+    await this._metaSchreiben(this.cube.raeume, geraete);
+  }
+
+  async raumUmbenennen(id, name) {
+    const n = String(name || '').trim(); if (!n) throw new Error('Bitte einen Namen');
+    if (!this.cube.raeume.some((r) => r.id === id)) throw new Error('Unbekannter Raum');
+    await this._metaSchreiben(this.cube.raeume.map((r) => (r.id === id ? { ...r, name: n.slice(0, 32) } : r)), this.cube.geraete);
+    if (this.plan && this.plan.raeume[id]) { this.plan.raeume[id].name = n; this._schreib('plan.json', this.plan); }
+  }
+
+  /** Gerät aus dem Cube nehmen (es geht auf Werkseinstellung zurück) – vorher Partner im Raum lösen */
+  async geraetEntfernen(rf) {
+    const neu = this.neue.find((g) => g.rf === rf);
+    const g = this.cube.geraete.find((x) => x.rf === rf);
+    if (!g && !neu) throw new Error('Unbekanntes Gerät');
+    await this.cube.anlernenStopp();
+    if (g && g.raum && g.typ !== 'eco_taster') {
+      for (const p of this.geraeteVon(g.raum).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
+        try { await this._senden(P.partner(p.rf, g.raum, rf, g.typ, true)); } catch (e) { this.log('Partner nicht gelöst: ' + e.message); }
+      }
+    }
+    await this.cube.senden(P.geraetLoeschen(rf));
+    if (neu) { this.neue = this.neue.filter((x) => x.rf !== rf); this._schreib('neue-geraete.json', this.neue); }
+    if (g) {
+      const geraete = this.cube.geraete.filter((x) => x.rf !== rf);
+      await this._metaSchreiben(this._raeumeNeu(this.cube.raeume, geraete), geraete);
+    }
+    this.log(`Gerät ${rf} entfernt`);
+  }
+
+  /** Reihenfolge der Räume (nur in der App) */
+  reihenfolgeSetzen(ids) {
+    const bekannt = new Set(this.cube.raeume.map((r) => r.id));
+    this.reihenfolge = ids.map(Number).filter((id) => bekannt.has(id));
+    this._schreib('reihenfolge.json', this.reihenfolge);
+    this.cube.emit('zustand');
   }
 
   // ---------------------------------------------------------------- Bedienung

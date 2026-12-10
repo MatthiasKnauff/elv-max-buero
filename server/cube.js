@@ -15,6 +15,7 @@ class Cube extends EventEmitter {
     this.info = null; this.raeume = []; this.geraete = []; this.konfig = {}; this.live = {}; this.letzteIst = {};
     this.duty = null; this.aktualisiert = null; this.fehler = null;
     this._puffer = ''; this._mTeile = []; this._warteschlange = []; this._aktiv = null;
+    this.lernt = null;   // {bis} während der Cube im Anlernmodus ist – dann keine anderen Befehle
   }
 
   start() { this._verbinden(); this._poll = setInterval(() => this._abfragen(), this.pollSek * 1000); }
@@ -37,6 +38,7 @@ class Cube extends EventEmitter {
     s.on('close', () => {
       const war = this.verbunden; this.verbunden = false; this.sock = null;
       if (this._aktiv) { this._aktiv.nein(new Error('Verbindung zum Cube getrennt')); this._aktiv = null; }
+      if (this.lernt) { clearTimeout(this._lernTimer); this.lernt = null; }
       if (war) this.emit('getrennt');
       else if (++this.fehlversuche >= 3) { this.fehlversuche = 0; this.emit('unerreichbar'); }
       this.emit('zustand');
@@ -81,20 +83,56 @@ class Cube extends EventEmitter {
     } else if (typ === 'S') {
       const s = P.leseS(daten);
       this.duty = s.duty;
-      if (this._aktiv) { clearTimeout(this._aktiv.timer); this._aktiv.ja(s); this._aktiv = null; this._weiter(); }
+      this._antwort('S', s);
       this.emit('zustand');
+    } else if (typ === 'A') {
+      this._antwort('A', { ok: true });
+    } else if (typ === 'N') {
+      const g = P.leseN(daten);
+      if (g) { this.log(`Neues Gerät angelernt: ${g.typ} ${g.rf} (${g.serial})`); this.emit('neu', g); }
+      else this._anlernenEnde();
     }
   }
 
-  _abfragen() { if (this.verbunden && !this._aktiv && this.sock) this.sock.write('l:\r\n'); }
+  _abfragen() { if (this.verbunden && !this._aktiv && !this.lernt && this.sock) this.sock.write('l:\r\n'); }
 
-  /** Befehl senden; liefert {duty, verworfen} */
+  _antwort(art, wert) {
+    const a = this._aktiv;
+    if (!a || a.antwort !== art) return;
+    clearTimeout(a.timer); this._aktiv = null; a.ja(wert); this._weiter();
+  }
+
+  /** Befehl senden; „s:“ liefert {duty, verworfen} (Antwort S:), „m:“ und „t:“ liefern {ok} (Antwort A:) */
   senden(befehl) {
-    return new Promise((ja, nein) => { this._warteschlange.push({ befehl, ja, nein }); this._weiter(); });
+    const antwort = /^[mt]:/.test(befehl) ? 'A' : 'S';
+    return new Promise((ja, nein) => { this._warteschlange.push({ befehl, antwort, ja, nein }); this._weiter(); });
+  }
+
+  /** Anlernmodus für sek Sekunden – neue Geräte kommen als Ereignis „neu“ */
+  anlernen(sek) {
+    if (!this.verbunden || !this.sock) throw new Error('Cube nicht verbunden');
+    if (this.lernt) return;
+    if (this._aktiv || this._warteschlange.length) throw new Error('Der Cube arbeitet gerade Befehle ab – gleich noch einmal versuchen');
+    this.lernt = { bis: Date.now() + sek * 1000 };
+    this.sock.write(P.anlernen(sek));
+    this._lernTimer = setTimeout(() => this._anlernenEnde(), (sek + 10) * 1000);
+    this.emit('zustand');
+  }
+  /** Anlernen beenden – erfüllt, sobald der Cube „N:“ (Ende) meldet */
+  anlernenStopp() {
+    if (!this.lernt) return Promise.resolve();
+    const fertig = new Promise((ja) => this.once('anlernenEnde', ja));
+    if (this.sock) this.sock.write(P.anlernenStopp()); else this._anlernenEnde();
+    return fertig;
+  }
+  _anlernenEnde() {
+    if (!this.lernt) return;
+    clearTimeout(this._lernTimer); this.lernt = null; this.emit('anlernenEnde');
+    this.log('Anlernen beendet'); this.emit('zustand'); this._weiter();
   }
 
   _weiter() {
-    if (this._aktiv || !this.verbunden || !this._warteschlange.length) return;
+    if (this._aktiv || !this.verbunden || this.lernt || !this._warteschlange.length) return;
     const a = this._warteschlange.shift();
     this._aktiv = a;
     a.timer = setTimeout(() => { if (this._aktiv === a) { this._aktiv = null; a.nein(new Error('Keine Antwort vom Cube')); this._weiter(); } }, 30000);
