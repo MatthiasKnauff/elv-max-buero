@@ -3,7 +3,7 @@
 # Der Cube nimmt nur EINE Verbindung an: auf dem Testserver CUBE_HOST auf eine Adresse ohne Cube setzen (z. B. 127.0.0.1).
 services:
   app:
-    image: ghcr.io/matthiasknauff/elv-max-buero:test-c64de08
+    image: ghcr.io/matthiasknauff/elv-max-buero:test-7594f1b
     container_name: elv-max-buero-test
     restart: unless-stopped
     network_mode: host
