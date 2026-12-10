@@ -81,6 +81,11 @@
   .anleitung { font-size:13px; color:var(--muted); margin:6px 0 10px; padding-left:18px; }
   .anleitung li { margin-bottom:3px; }
   .lernt { background:#fff7ed; border:1px solid #fdba74; }
+  [draggable=true] { cursor:grab; }
+  .ziel { outline:2px dashed var(--accent); outline-offset:2px; background:#fff7ed; border-radius:10px; }
+  .zieht { opacity:.45; }
+  .neuziel { border:1px dashed var(--line); border-radius:10px; padding:8px; margin-top:8px; font-size:13px; color:var(--muted); text-align:center; }
+  .neuziel input { margin-top:6px; }
   .neu-geraet { border:2px solid #fdba74; }
   .werte { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px,1fr)); gap:8px; margin-top:8px; }
   .werte label { font-size:12px; color:var(--muted); display:grid; gap:3px; }
@@ -346,7 +351,7 @@
       ${a ? '<button class="knopf zwei" data-anlernen="stopp">Anlernen beenden</button>' : '<button class="knopf" data-anlernen="start">Anlernen starten</button>'}</div>`;
   }
   function neuKarten() {
-    return (zustand.neue || []).map((g) => `<div class="card geraet neu-geraet" data-rf="${g.rf}"><div class="kopfzeile"><b>Neu angelernt</b><span class="typ">${TYPNAME[g.typ] || g.typ}</span></div>
+    return (zustand.neue || []).map((g) => `<div class="card geraet neu-geraet" data-rf="${g.rf}" ${g.typ === 'eco_taster' ? '' : 'draggable="true" title="Auf einen Raum unter „Räume ordnen“ ziehen"'}><div class="kopfzeile"><b>Neu angelernt</b><span class="typ">${TYPNAME[g.typ] || g.typ}</span></div>
       <div class="typ">${esc(g.serial)} · ${g.rf}</div>
       ${g.typ === 'eco_taster' ? '<div class="typ">Der Eco-Taster gilt für das ganze Haus.</div>' : ''}
       <div class="ordnen">${g.typ === 'eco_taster' ? '' : raumAuswahl(null, true)}
@@ -359,11 +364,12 @@
     if (!zustand.raeume.length) return '';
     const anz = (id) => zustand.geraete.filter((g) => g.raum === id).length;
     return `<div class="card"><div class="label">Räume ordnen</div>
-      ${zustand.raeume.map((r, i) => `<div class="raumzeile" data-raum="${r.id}">
+      ${zustand.raeume.map((r, i) => `<div class="raumzeile" data-raum="${r.id}" data-ablage="${r.id}" draggable="true">
         <span class="typ">${anz(r.id)} Gerät${anz(r.id) === 1 ? "" : "e"}</span><input type="text" data-raumname value="${esc(r.name)}" aria-label="Name des Raums">
         <button class="klein" data-hoch="${i}" ${i ? '' : 'disabled'} aria-label="nach oben">↑</button>
         <button class="klein" data-runter="${i}" ${i < zustand.raeume.length - 1 ? '' : 'disabled'} aria-label="nach unten">↓</button></div>`).join('')}
-      <div class="typ" style="margin-top:6px">Namen ändern: hineinklicken, Enter. Die Reihenfolge gilt für die ganze App.</div></div>`;
+      <div class="neuziel" data-ablage="neu">Gerät hierher ziehen = neuer Raum<input type="text" data-neuziel placeholder="Name des neuen Raums" hidden></div>
+      <div class="typ" style="margin-top:6px">Geräte mit Drag &amp; Drop auf einen Raum ziehen. Räume untereinander ziehen ändert die Reihenfolge. Namen: hineinklicken, Enter.</div></div>`;
   }
   function zeichneGeraete() {
     const el = $('tab-geraete');
@@ -388,7 +394,7 @@
       const werte = k ? `<div class="werte">${KONFIG.filter(([key]) => k[key] !== undefined).map(([key, name, step]) =>
         `<label>${name}<input type="number" inputmode="decimal" step="${step}" data-k="${key}" value="${k[key]}" ${editierbar ? '' : 'disabled'}></label>`).join('')}</div>
         ${editierbar ? `<button class="knopf zwei" style="margin-top:10px;padding:9px" data-speichern="${g.rf}">Einstellungen senden</button>` : '<div style="font-size:12px;color:var(--muted);margin-top:6px">Werte des Wandthermostats lassen sich nur am Gerät ändern.</div>'}` : '';
-      return `<div class="card geraet" data-rf="${g.rf}"><div class="kopfzeile"><b>${esc(g.name)}</b><span class="typ">${esc(g.raumName)}</span></div>
+      return `<div class="card geraet" data-rf="${g.rf}" ${g.typ === 'eco_taster' ? '' : 'draggable="true" title="Auf einen anderen Raum unter „Räume ordnen“ ziehen"'}><div class="kopfzeile"><b>${esc(g.name)}</b><span class="typ">${esc(g.raumName)}</span></div>
         <div class="typ">${TYPNAME[g.typ] || g.typ} · ${esc(g.serial)} · ${g.rf}</div><div class="status">${status.join('')}</div>${werte}
         <details style="margin-top:8px"><summary class="typ" style="cursor:pointer">Raum, Name, entfernen …</summary>
           <div class="ordnen">${g.typ === 'eco_taster' ? '<span class="typ">gilt für das ganze Haus</span>' : raumAuswahl(g.raum, true)}
@@ -415,6 +421,47 @@
     const i = e.target.closest('[data-raumname]'); if (!i || e.key !== 'Enter') return;
     e.preventDefault(); const id = i.closest('[data-raum]').dataset.raum;
     i.blur(); ausfuehren(() => api(`/raum/${id}/name`, 'PUT', { name: i.value }), 'Raum umbenannt');
+  });
+  // Drag & Drop: Gerät → Raum (zuordnen) oder → „neuer Raum“; Raum → Raum (Reihenfolge)
+  let zug = null, neuFuer = null;
+  const tg = $('tab-geraete');
+  tg.addEventListener('dragstart', (e) => {
+    if (['INPUT', 'SELECT', 'BUTTON'].includes(e.target.tagName)) { e.preventDefault(); return; }
+    const raum = e.target.closest('.raumzeile'); const ger = e.target.closest('.geraet[draggable=true]');
+    zug = raum ? { raum: Number(raum.dataset.raum) } : ger ? { rf: ger.dataset.rf } : null;
+    if (!zug) return;
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'heizung');
+    (raum || ger).classList.add('zieht');
+  });
+  tg.addEventListener('dragend', () => { tg.querySelectorAll('.zieht,.ziel').forEach((x) => x.classList.remove('zieht', 'ziel')); zug = null; });
+  tg.addEventListener('dragover', (e) => {
+    const z = e.target.closest('[data-ablage]'); if (!z || !zug) return;
+    if (zug.raum !== undefined && z.dataset.ablage === 'neu') return;   // Räume nur untereinander
+    e.preventDefault(); tg.querySelectorAll('.ziel').forEach((x) => x !== z && x.classList.remove('ziel')); z.classList.add('ziel');
+  });
+  tg.addEventListener('dragleave', (e) => { const z = e.target.closest('[data-ablage]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('ziel'); });
+  tg.addEventListener('drop', (e) => {
+    const z = e.target.closest('[data-ablage]'); if (!z || !zug) return;
+    e.preventDefault(); z.classList.remove('ziel');
+    const was = zug; zug = null;
+    if (was.raum !== undefined) {   // Reihenfolge
+      const ids = zustand.raeume.map((r) => r.id).filter((id) => id !== was.raum);
+      ids.splice(ids.indexOf(Number(z.dataset.ablage)), 0, was.raum);
+      ausfuehren(() => api('/reihenfolge', 'PUT', { ids })); return;
+    }
+    if (z.dataset.ablage === 'neu') {   // erst den Namen fragen – im Feld, Enter übernimmt
+      neuFuer = was.rf; const i = z.querySelector('[data-neuziel]'); i.hidden = false; i.value = ''; i.focus(); return;
+    }
+    const g = zustand.geraete.find((x) => x.rf === was.rf);
+    if (g && g.raum === Number(z.dataset.ablage)) return;
+    ausfuehren(() => api(`/geraet/${was.rf}/zuordnen`, 'POST', { raum: Number(z.dataset.ablage) }), 'Gerät zugeordnet – Funkbefehle gesendet');
+  });
+  tg.addEventListener('keydown', (e) => {
+    const i = e.target.closest('[data-neuziel]'); if (!i) return;
+    if (e.key === 'Escape') { neuFuer = null; i.hidden = true; i.blur(); return; }
+    if (e.key !== 'Enter' || !neuFuer || !i.value.trim()) return;
+    e.preventDefault(); const rf = neuFuer; neuFuer = null; i.blur();
+    ausfuehren(() => api(`/geraet/${rf}/zuordnen`, 'POST', { neuerRaum: i.value.trim() }), 'Neuer Raum angelegt');
   });
   let entfernenFrage = null;
   $('tab-geraete').addEventListener('click', (e) => {
