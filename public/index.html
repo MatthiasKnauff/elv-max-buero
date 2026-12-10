@@ -94,6 +94,11 @@
   .status span { background:#f1f5f9; border-radius:999px; padding:3px 9px; color:var(--muted); }
   .status span.schlecht { background:#fef2f2; color:var(--err); }
   .verlauf svg { width:100%; height:auto; display:block; }
+  .card.verlauf { cursor:zoom-in; }
+  .gross-bg { position:fixed; inset:0; z-index:50; background:rgba(15,23,42,.45); display:grid; place-items:center; padding:12px; }
+  .gross { background:#fff; border-radius:16px; padding:14px 16px; width:min(1200px, 100%); max-height:100%; overflow:auto; box-shadow:0 12px 40px rgba(15,23,42,.25); }
+  .gross .kopfzeile { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .gross text { font-size:13px; }
   .verlauf text { font-size:15px; fill:#94a3b8; }
   .verlauf path { stroke-linecap:round; stroke-linejoin:round; }
   .legende { display:flex; gap:12px; font-size:12px; color:var(--muted); margin:4px 0 10px; flex-wrap:wrap; }
@@ -311,27 +316,48 @@
     const kopf = `<div class="chips" style="margin-bottom:12px">${[[24, '24 Stunden'], [168, '7 Tage'], [720, '30 Tage']].map(([h, n]) => `<button class="chip ${h === verlaufStunden ? 'on' : ''}" data-stunden="${h}">${n}</button>`).join('')}</div>
       <div class="legende"><span><i style="background:#c2410c"></i>Ist</span><span><i style="background:#2563eb"></i>Soll</span><span><i style="background:#fed7aa;height:8px"></i>Ventil (max.)</span></div>`;
     if (!verlaufDaten || !verlaufDaten.punkte.length) { el.innerHTML = kopf + '<div class="card leer">Noch keine Aufzeichnung – die App speichert alle 5 Minuten einen Messpunkt.</div>'; return; }
-    const pts = verlaufDaten.punkte; const t0 = Date.now() - verlaufStunden * 3600e3, t1 = Date.now();
-    const W = 600, H = 190, L = 40, R = 8, O = 10, U = 28;
-    const x = (t) => L + (W - L - R) * (t - t0) / (t1 - t0);
     const karten = verlaufDaten.raeume.map((raum) => {
-      const werte = pts.map((p) => ({ t: p.t, v: p.r[raum.id] || [] }));
-      const temps = werte.flatMap((w) => [w.v[0], w.v[1]]).filter((v) => v != null && v > 4.5);
-      if (!temps.length) return '';
-      const lo = Math.floor(Math.min(...temps) - 1), hi = Math.ceil(Math.max(...temps) + 1);
-      const y = (v) => O + (H - O - U) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
-      const linie = (i, stufe) => { let d = '', prev = null; for (const w of werte) { const v = w.v[i]; if (v == null) { prev = null; continue; } const X = x(w.t), Y = y(v); d += prev == null ? `M${X},${Y}h0.01` : stufe ? `H${X}V${Y}` : `L${X},${Y}`; prev = Y; } return d; };
-      const ventil = werte.filter((w) => w.v[2] != null).map((w) => `${x(w.t)},${H - U - (H - O - U) * w.v[2] / 100}`).join(' ');
-      const gitter = []; for (let v = Math.ceil(lo); v <= hi; v += Math.max(1, Math.round((hi - lo) / 4))) gitter.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef2f7"/><text x="${L - 6}" y="${y(v) + 5}" text-anchor="end">${v}°</text>`);
-      const zeit = []; const n = 4; for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n; zeit.push(`<text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}">${new Date(t).toLocaleString('de-DE', verlaufStunden <= 24 ? { hour:'2-digit', minute:'2-digit' } : { day:'2-digit', month:'2-digit' })}</text>`); }
-      return `<div class="card verlauf"><div class="label">${esc(raum.name)}</div><svg viewBox="0 0 ${W} ${H}">${gitter.join('')}
-        ${ventil ? `<polygon points="${x(werte[0].t)},${H - U} ${ventil} ${x(werte[werte.length - 1].t)},${H - U}" fill="#fed7aa" opacity=".6"/>` : ''}
-        <path d="${linie(1, true)}" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 3"/>
-        <path d="${linie(0, false)}" fill="none" stroke="#c2410c" stroke-width="2.2"/>${zeit.join('')}</svg></div>`;
+      const svg = verlaufGrafik(raum, 600, 190, 4);
+      return svg ? `<div class="card verlauf" data-gross="${raum.id}" title="Klicken: groß anzeigen"><div class="label">${esc(raum.name)}</div>${svg}</div>` : '';
     }).join('');
     el.innerHTML = kopf + `<div class="grid">${karten}</div>`;
   }
-  $('tab-verlauf').onclick = (e) => { const b = e.target.closest('[data-stunden]'); if (b) { verlaufStunden = Number(b.dataset.stunden); ladeVerlauf(); } };
+  /** Verlauf eines Raums als SVG – klein in der Karte, groß im Fenster (mehr Zeitmarken) */
+  function verlaufGrafik(raum, W, H, n) {
+    const pts = verlaufDaten.punkte; const t0 = Date.now() - verlaufStunden * 3600e3, t1 = Date.now();
+    const L = n > 4 ? 58 : 40, R = 8, O = 10, U = 28;
+    const x = (t) => L + (W - L - R) * (t - t0) / (t1 - t0);
+    const werte = pts.map((p) => ({ t: p.t, v: p.r[raum.id] || [] }));
+    const temps = werte.flatMap((w) => [w.v[0], w.v[1]]).filter((v) => v != null && v > 4.5);
+    if (!temps.length) return '';
+    const lo = Math.floor(Math.min(...temps) - 1), hi = Math.ceil(Math.max(...temps) + 1);
+    const y = (v) => O + (H - O - U) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+    const linie = (i, stufe) => { let d = '', prev = null; for (const w of werte) { const v = w.v[i]; if (v == null) { prev = null; continue; } const X = x(w.t), Y = y(v); d += prev == null ? `M${X},${Y}h0.01` : stufe ? `H${X}V${Y}` : `L${X},${Y}`; prev = Y; } return d; };
+    const ventil = werte.filter((w) => w.v[2] != null).map((w) => `${x(w.t)},${H - U - (H - O - U) * w.v[2] / 100}`).join(' ');
+    const schritt = Math.max(n > 4 ? 0.5 : 1, Math.round((hi - lo) / (n > 4 ? 8 : 4) * 2) / 2);
+    const gitter = []; for (let v = Math.ceil(lo); v <= hi; v += schritt) gitter.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef2f7"/><text x="${L - 6}" y="${y(v) + 5}" text-anchor="end">${String(v).replace('.', ',')}°</text>`);
+    const zeit = []; for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n; zeit.push(`<line x1="${x(t)}" x2="${x(t)}" y1="${O}" y2="${H - U}" stroke="#f1f5f9"/><text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}">${new Date(t).toLocaleString('de-DE', verlaufStunden <= 24 ? { hour:'2-digit', minute:'2-digit' } : { day:'2-digit', month:'2-digit', ...(n > 4 && verlaufStunden <= 168 ? { hour:'2-digit' } : {}) })}</text>`); }
+    return `<svg viewBox="0 0 ${W} ${H}">${zeit.join('')}${gitter.join('')}
+        ${ventil ? `<polygon points="${x(werte[0].t)},${H - U} ${ventil} ${x(werte[werte.length - 1].t)},${H - U}" fill="#fed7aa" opacity=".6"/>` : ''}
+        <path d="${linie(1, true)}" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 3"/>
+        <path d="${linie(0, false)}" fill="none" stroke="#c2410c" stroke-width="2.2"/></svg>`;
+  }
+  function verlaufGross(id) {
+    const raum = verlaufDaten.raeume.find((r) => String(r.id) === String(id)); if (!raum) return;
+    const f = document.createElement('div'); f.className = 'gross-bg';
+    f.innerHTML = `<div class="gross verlauf" role="dialog" aria-label="Verlauf ${esc(raum.name)}"><div class="kopfzeile"><b>${esc(raum.name)}</b>
+      <button class="klein" data-zu aria-label="Schließen">✕</button></div>
+      <div class="legende"><span><i style="background:#c2410c"></i>Ist</span><span><i style="background:#2563eb"></i>Soll</span><span><i style="background:#fed7aa;height:8px"></i>Ventil (max.)</span></div>
+      ${verlaufGrafik(raum, 1100, 440, 8)}</div>`;
+    const zu = () => { f.remove(); document.removeEventListener('keydown', esc_); };
+    const esc_ = (e) => { if (e.key === 'Escape') zu(); };
+    f.querySelector('[data-zu]').onclick = zu; document.addEventListener('keydown', esc_);
+    document.body.append(f);
+  }
+  $('tab-verlauf').onclick = (e) => {
+    const b = e.target.closest('[data-stunden]'); if (b) { verlaufStunden = Number(b.dataset.stunden); ladeVerlauf(); return; }
+    const g = e.target.closest('[data-gross]'); if (g) verlaufGross(g.dataset.gross);
+  };
 
   // ---------------------------------------------------------------- Geräte
   const KONFIG = [['komfort', 'Komfort °C', 0.5], ['eco', 'Eco °C', 0.5], ['min', 'Minimum °C', 0.5], ['max', 'Maximum °C', 0.5], ['offset', 'Offset °C', 0.5], ['fensterTemp', 'Fenster auf °C', 0.5], ['fensterDauer', 'Fenster auf min', 5]];
