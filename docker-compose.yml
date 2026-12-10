@@ -2,7 +2,7 @@
 # Image und Umgebung trägt die Pipeline ein; HOST_PORT und die übrigen Variablen kommen aus dem Portainer-Stack.
 services:
   app:
-    image: ghcr.io/matthiasknauff/elv-max-buero:v0.1.1
+    image: ghcr.io/matthiasknauff/elv-max-buero:v0.1.2
     container_name: elv-max-buero-prod
     restart: unless-stopped
     ports:
