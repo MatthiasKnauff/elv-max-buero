@@ -1,23 +1,22 @@
-# Vorlage für Test- und Produktivserver.
-# Image und Umgebung trägt die Pipeline ein; HOST_PORT und die übrigen Variablen kommen aus dem Portainer-Stack.
+# Vorlage für Test- und Produktivserver (Deploy-Automatik).
+# network_mode: host – nur so findet die Suche den MAX! Cube im Netz. Darum hört die App direkt auf HOST_PORT.
+# Der Cube nimmt nur EINE Verbindung an: auf dem Testserver CUBE_HOST auf eine Adresse ohne Cube setzen (z. B. 127.0.0.1).
 services:
   app:
-    image: ghcr.io/matthiasknauff/elv-max-buero:test-d535f57
+    image: ghcr.io/matthiasknauff/elv-max-buero:test-b197d69
     container_name: elv-max-buero-test
     restart: unless-stopped
-    ports:
-      - "${HOST_PORT}:8033"
+    network_mode: host
     environment:
       APP_ENV: test
       TZ: Europe/Berlin
+      PORT: ${HOST_PORT}
+      DATEN: /daten
+      CUBE_HOST: ${CUBE_HOST}
       APP_BENUTZER: ${APP_BENUTZER}
       APP_PASSWORT: ${APP_PASSWORT}
-      CUBE_HOST: ${CUBE_HOST}
-      NOTFALL_ANMELDENAME: ${NOTFALL_ANMELDENAME:-}
-      NOTFALL_KENNWORT: ${NOTFALL_KENNWORT:-}
     volumes:
-      - daten:/data
-
+      - daten:/daten
 volumes:
   daten:
     name: ${VOLUME_NAME}
