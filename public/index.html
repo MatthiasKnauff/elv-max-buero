@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Heizung">
+<meta name="theme-color" content="#f8fafc">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Heizung</title>
+<style>
+  :root { --bg:#f8fafc; --card:#fff; --text:#1f2937; --muted:#64748b; --line:#e2e8f0; --accent:#c2410c; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --blue:#2563eb; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  button, input, select { font:inherit; color:inherit; }
+  .top { position:sticky; top:0; z-index:20; background:rgba(248,250,252,.95); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); padding:calc(8px + env(safe-area-inset-top)) clamp(10px,3.5vw,18px) 0; }
+  .kopf { max-width:960px; margin:0 auto; display:flex; align-items:center; gap:10px; }
+  .kopf h1 { font-size:22px; margin:0; flex:none; }
+  .cube { flex:1; display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); min-width:0; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#cbd5e1; flex:none; }
+  .dot.an { background:var(--ok); } .dot.aus { background:var(--err); }
+  .meter { position:relative; flex:1; max-width:160px; height:8px; border-radius:999px; background:#e2e8f0; overflow:hidden; }
+  .meter i { position:absolute; inset:0 auto 0 0; border-radius:999px; transition:width .4s; }
+  .abmelden { border:0; background:none; color:var(--muted); font-size:13px; padding:4px; }
+  nav { max-width:960px; margin:6px auto 0; display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; }
+  nav::-webkit-scrollbar { display:none; }
+  nav button { flex:1 1 auto; border:0; background:none; padding:9px 6px 10px; font-size:14px; white-space:nowrap; color:var(--muted); border-bottom:3px solid transparent; }
+  nav button.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  main { max-width:960px; margin:0 auto; padding:12px clamp(10px,3.5vw,18px) calc(24px + env(safe-area-inset-bottom)); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:12px; }
+  .card { background:var(--card); border-radius:16px; box-shadow:0 4px 18px rgba(15,23,42,.07); padding:14px; }
+  .label { font-size:12px; font-weight:600; letter-spacing:.08em; color:var(--muted); text-transform:uppercase; margin:0 0 8px; }
+  .raum h2 { font-size:17px; margin:0; }
+  .raum .zeile { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .ist { font-size:34px; font-weight:600; line-height:1.1; margin-top:6px; }
+  .ist small { font-size:12px; color:var(--muted); font-weight:400; display:block; }
+  .soll { display:flex; align-items:center; gap:6px; }
+  .round { width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:#f8fafc; font-size:22px; line-height:1; }
+  .round:active { background:#ffedd5; }
+  .sollwert { min-width:74px; text-align:center; font-size:22px; font-weight:700; color:var(--accent); }
+  .sollwert small { display:block; font-size:11px; font-weight:400; color:var(--muted); }
+  .modi { display:flex; gap:6px; margin-top:12px; }
+  .modi button { flex:1; border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 4px; font-size:13px; color:var(--muted); }
+  .haus { grid-column:1 / -1; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .haus h2 { font-size:17px; margin:0; flex:1 1 140px; }
+  .haus .modi { margin:0; flex:2 1 260px; }
+  .modi button.on { background:#fff7ed; border-color:#fdba74; color:var(--accent); font-weight:600; }
+  .ventile { margin-top:12px; display:grid; gap:5px; }
+  .ventil { display:grid; grid-template-columns:1fr 110px 38px; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .bar { height:8px; border-radius:999px; background:#e2e8f0; overflow:hidden; }
+  .bar i { display:block; height:100%; background:#fb923c; border-radius:999px; }
+  .hinweis { margin-top:10px; font-size:12px; border-radius:8px; padding:6px 9px; }
+  .hinweis.warn { background:#fef2f2; color:var(--err); }
+  .hinweis.info { background:#eff6ff; color:var(--blue); }
+  .leer { color:var(--muted); text-align:center; padding:40px 10px; }
+  .feld { display:grid; gap:4px; margin-bottom:12px; }
+  .feld span { font-size:13px; color:var(--muted); }
+  input[type=datetime-local], input[type=password], input[type=text], input[type=number] { border:1px solid var(--line); border-radius:10px; padding:10px; background:#fff; width:100%; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 13px; font-size:14px; }
+  .chip.on { background:#fff7ed; border-color:#fdba74; color:var(--accent); font-weight:600; }
+  .knopf { border:0; border-radius:12px; padding:12px 16px; font-size:16px; font-weight:600; background:var(--accent); color:#fff; width:100%; }
+  .knopf.zwei { background:#fff; color:var(--text); border:1px solid var(--line); }
+  .knopf:disabled { opacity:.45; }
+  iframe.plan { width:100%; border:0; border-radius:16px; background:var(--bg); height:calc(100vh - 130px); height:calc(100dvh - 130px); display:block; }
+  .geraet { display:grid; gap:4px; align-content:start; }
+  .geraet .kopfzeile { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .geraet .typ { font-size:12px; color:var(--muted); }
+  .werte { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px,1fr)); gap:8px; margin-top:8px; }
+  .werte label { font-size:12px; color:var(--muted); display:grid; gap:3px; }
+  .werte input { padding:7px 8px; }
+  .status { display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px; font-size:12px; margin-top:4px; }
+  .status span { background:#f1f5f9; border-radius:999px; padding:3px 9px; color:var(--muted); }
+  .status span.schlecht { background:#fef2f2; color:var(--err); }
+  .verlauf svg { width:100%; height:auto; display:block; }
+  .verlauf text { font-size:15px; fill:#94a3b8; }
+  .verlauf path { stroke-linecap:round; stroke-linejoin:round; }
+  .legende { display:flex; gap:12px; font-size:12px; color:var(--muted); margin:4px 0 10px; flex-wrap:wrap; }
+  .legende i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:4px; }
+  .login { max-width:360px; margin:12vh auto 0; }
+  .fehler { color:var(--err); font-size:14px; min-height:20px; margin:6px 0; }
+  .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1f2937; color:#fff; padding:9px 16px; border-radius:999px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; text-align:center; z-index:50; }
+  .toast.show { opacity:1; }
+  .toast.err { background:var(--err); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div id="anmeldung" class="login" hidden>
+  <div class="card">
+    <h1 style="margin:0 0 4px">Heizung</h1>
+    <div style="color:var(--muted);margin-bottom:16px">Bitte anmelden</div>
+    <form id="loginForm">
+      <label class="feld"><span>Benutzer</span><input id="lBenutzer" type="text" autocomplete="username" value="admin" autocapitalize="off"></label>
+      <label class="feld"><span>Passwort</span><input id="lPasswort" type="password" autocomplete="current-password"></label>
+      <div class="fehler" id="lFehler"></div>
+      <button class="knopf" type="submit">Anmelden</button>
+    </form>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div class="top">
+    <div class="kopf">
+      <h1>Heizung</h1>
+      <div class="cube" id="cube" title="Funk-Auslastung des Cube in der laufenden Stunde (bei 100 % nimmt er keine Befehle mehr an)">
+        <span class="dot" id="cubeDot"></span><span id="cubeText">…</span>
+        <div class="meter"><i id="dutyBar"></i></div><span id="dutyText"></span>
+      </div>
+      <button class="abmelden" id="abmelden">Abmelden</button>
+    </div>
+    <nav id="nav">
+      <button data-tab="raeume" class="on">Räume</button>
+      <button data-tab="plan">Heizplan</button>
+      <button data-tab="urlaub">Urlaub</button>
+      <button data-tab="verlauf">Verlauf</button>
+      <button data-tab="geraete">Geräte</button>
+    </nav>
+  </div>
+  <main>
+    <section id="tab-raeume"><div class="grid" id="raeume"></div></section>
+    <section id="tab-plan" hidden></section>
+    <section id="tab-urlaub" hidden></section>
+    <section id="tab-verlauf" hidden></section>
+    <section id="tab-geraete" hidden></section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  const fmtT = (t) => t == null ? '–' : t <= 4.5 ? 'aus' : String(t).replace('.', ',') + ' °C';
+  const fmtZahl = (t, n = 1) => t == null ? '–' : Number(t).toFixed(n).replace('.', ',');
+  const fmtDatum = (iso) => iso ? new Date(iso).toLocaleString('de-DE', { weekday:'short', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+  const MODUSNAME = { auto:'Automatik', manuell:'Manuell', boost:'Boost', urlaub:'Urlaub' };
+  const TYPNAME = { heizkoerper:'Heizkörperthermostat', heizkoerper_plus:'Heizkörperthermostat+', wand:'Wandthermostat', eco_taster:'Eco-Taster', fensterkontakt:'Fensterkontakt', unbekannt:'Unbekannt' };
+
+  let zustand = null;
+  let tab = 'raeume';
+  const ausstehend = {};      // Raum → {temp, timer}: −/+ sammeln, damit nicht jeder Tipp funkt
+
+  function toast(t, fehler) { const el = $('toast'); el.textContent = t; el.className = 'toast show' + (fehler ? ' err' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => el.className = 'toast', fehler ? 4500 : 2500); }
+
+  async function api(pfad, methode = 'GET', body) {
+    const r = await fetch('/api' + pfad, { method:methode, headers:{ 'Content-Type':'application/json', 'X-Heizung':'1' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && pfad !== '/anmelden') { zeigeAnmeldung(); throw new Error('Bitte anmelden'); }
+    if (!r.ok) throw new Error(j.fehler || ('Fehler ' + r.status));
+    return j;
+  }
+  const ausfuehren = async (f, ok) => { try { await f(); if (ok) toast(ok); await laden(); } catch (e) { toast(e.message, true); } };
+
+  // ---------------------------------------------------------------- Anmeldung
+  function zeigeAnmeldung() { $('app').hidden = true; $('anmeldung').hidden = false; setTimeout(() => $('lPasswort').focus(), 50); }
+  $('loginForm').onsubmit = async (e) => {
+    e.preventDefault(); $('lFehler').textContent = '';
+    try { await api('/anmelden', 'POST', { benutzer:$('lBenutzer').value.trim(), passwort:$('lPasswort').value }); $('lPasswort').value = ''; start(); }
+    catch (err) { $('lFehler').textContent = err.message; }
+  };
+  $('abmelden').onclick = async () => { await api('/abmelden', 'POST').catch(() => {}); zeigeAnmeldung(); };
+
+  // ---------------------------------------------------------------- Navigation
+  $('nav').onclick = (e) => {
+    const b = e.target.closest('button[data-tab]'); if (!b) return;
+    tab = b.dataset.tab;
+    document.querySelectorAll('#nav button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.id !== 'tab-' + tab; });
+    if (tab === 'plan' && !$('tab-plan').firstChild) $('tab-plan').innerHTML = '<iframe class="plan" src="heizplan.html" title="Heizplan"></iframe>';
+    if (tab === 'verlauf') ladeVerlauf();
+    zeichne();
+  };
+
+  // ---------------------------------------------------------------- Kopfzeile
+  function zeichneKopf() {
+    const c = zustand.cube;
+    $('cubeDot').className = 'dot ' + (c.verbunden ? 'an' : 'aus');
+    $('cubeText').textContent = c.verbunden ? 'Funk' : 'Cube nicht erreichbar';
+    const d = c.duty ?? 0;
+    $('dutyBar').style.width = Math.min(100, d) + '%';
+    $('dutyBar').style.background = d < 50 ? 'var(--ok)' : d < 80 ? 'var(--warn)' : 'var(--err)';
+    $('dutyText').textContent = c.duty == null ? '' : d + ' %';
+  }
+
+  // ---------------------------------------------------------------- Räume
+  function zeichneRaeume() {
+    const el = $('raeume');
+    if (!zustand.raeume.length) { el.innerHTML = `<div class="card leer">${zustand.cube.verbunden ? 'Keine Räume im Cube gefunden.' : 'Warte auf den Cube …'}</div>`; return; }
+    const alle = zustand.raeume.filter((r) => r.modus && r.modus !== 'urlaub');
+    const haus = (pruef) => alle.length && alle.every(pruef);
+    const hausModus = haus((r) => r.modus === 'auto') ? 'auto' : haus((r) => r.modus === 'manuell' && r.soll === r.eco) ? 'eco' : haus((r) => r.modus === 'manuell' && r.soll === r.komfort) ? 'komfort' : '';
+    el.innerHTML = `<div class="card haus"><h2>Ganzes Haus</h2><div class="modi">${[['eco', '☾ Eco'], ['auto', 'Automatik'], ['komfort', '☀ Komfort']].map(([m, n]) =>
+      `<button data-haus="${m}" class="${hausModus === m ? 'on' : ''}">${n}</button>`).join('')}</div></div>` + zustand.raeume.map((r) => {
+      const a = ausstehend[r.id];
+      const soll = a ? a.temp : r.soll;
+      const alt = r.istZeit && Date.now() - r.istZeit > 3 * 3600e3;
+      return `<div class="card raum" data-raum="${r.id}">
+        <div class="zeile">
+          <div><h2>${esc(r.name)}</h2><div class="ist">${fmtZahl(r.ist)}<span style="font-size:18px"> °C</span><small>${r.ist == null ? 'noch kein Messwert' : alt ? 'Messwert von ' + new Date(r.istZeit).toLocaleTimeString('de-DE', { hour:'2-digit', minute:'2-digit' }) : 'Ist-Temperatur'}</small></div></div>
+          <div class="soll">
+            <button class="round" data-schritt="-0.5" aria-label="kälter" ${r.modus === 'urlaub' ? 'disabled' : ''}>−</button>
+            <div class="sollwert">${fmtT(soll)}<small>${a ? 'wird gesendet …' : 'Soll'}</small></div>
+            <button class="round" data-schritt="0.5" aria-label="wärmer" ${r.modus === 'urlaub' ? 'disabled' : ''}>+</button>
+          </div>
+        </div>
+        <div class="modi">${['auto', 'manuell', 'boost'].map((m) => `<button data-modus="${m}" class="${r.modus === m ? 'on' : ''}">${MODUSNAME[m]}</button>`).join('')}</div>
+        ${r.ventile.length ? `<div class="ventile">${r.ventile.map((v) => `<div class="ventil"><span>${esc(v.name)}</span><div class="bar"><i style="width:${v.ventil || 0}%"></i></div><span>${v.ventil ?? '–'} %</span></div>`).join('')}</div>` : ''}
+        ${r.modus === 'urlaub' ? `<div class="hinweis info">Urlaub bis ${fmtDatum(r.bis)}</div>` : ''}
+        ${r.modus === 'auto' && r.soll != null ? '' : ''}
+        ${r.warnung ? `<div class="hinweis warn">${esc(r.warnung)}</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+  $('raeume').onclick = (e) => {
+    const h = e.target.closest('[data-haus]');
+    if (h) { ausfuehren(() => api('/haus/modus', 'POST', { modus: h.dataset.haus }), { eco:'Ganzes Haus: Eco', auto:'Ganzes Haus: Automatik', komfort:'Ganzes Haus: Komfort' }[h.dataset.haus]); return; }
+    const karte = e.target.closest('[data-raum]'); if (!karte) return;
+    const id = Number(karte.dataset.raum); const r = zustand.raeume.find((x) => x.id === id);
+    const schritt = e.target.closest('[data-schritt]');
+    if (schritt) {
+      const a = ausstehend[id] || (ausstehend[id] = { temp: r.soll ?? 20 });
+      a.temp = Math.max(4.5, Math.min(30.5, Math.round((a.temp + Number(schritt.dataset.schritt)) * 2) / 2));
+      clearTimeout(a.timer);
+      a.timer = setTimeout(async () => {
+        const temp = a.temp;
+        try { await api(`/raum/${id}/soll`, 'POST', { temp }); toast(`${r.name}: ${fmtT(temp)}${r.modus === 'manuell' ? '' : ' bis zum nächsten Schaltpunkt'}`); }
+        catch (err) { toast(err.message, true); }
+        delete ausstehend[id]; await laden();
+      }, 1500);
+      zeichneRaeume(); return;
+    }
+    const modus = e.target.closest('[data-modus]');
+    if (modus) ausfuehren(() => api(`/raum/${id}/modus`, 'POST', { modus: modus.dataset.modus }), `${r.name}: ${MODUSNAME[modus.dataset.modus]}`);
+  };
+
+  // ---------------------------------------------------------------- Urlaub
+  let urlaubAuswahl = null;
+  function zeichneUrlaub() {
+    const el = $('tab-urlaub');
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;   // nicht beim Tippen neu zeichnen
+    const raeume = zustand.raeume;
+    if (!urlaubAuswahl) urlaubAuswahl = new Set(raeume.map((r) => r.id));
+    const imUrlaub = raeume.filter((r) => r.modus === 'urlaub');
+    const morgen = new Date(Date.now() + 86400e3); morgen.setHours(17, 0, 0, 0);
+    const vorschlag = el.dataset.bis || new Date(morgen - morgen.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+    const temp = Number(el.dataset.temp || 15);
+    el.innerHTML = `<div class="grid">
+      <div class="card">
+        <div class="label">Abwesenheit planen</div>
+        <div class="feld"><span>Räume</span><div class="chips">${raeume.map((r) => `<button class="chip ${urlaubAuswahl.has(r.id) ? 'on' : ''}" data-uraum="${r.id}">${esc(r.name)}</button>`).join('')}</div></div>
+        <div class="feld"><span>Temperatur während der Abwesenheit</span>
+          <div class="soll"><button class="round" data-utemp="-0.5">−</button><div class="sollwert">${fmtT(temp)}</div><button class="round" data-utemp="0.5">+</button></div></div>
+        <label class="feld"><span>Bis (danach läuft wieder das Wochenprogramm)</span><input type="datetime-local" id="uBis" step="1800" value="${vorschlag}"></label>
+        <button class="knopf" id="uStart" ${urlaubAuswahl.size ? '' : 'disabled'}>Abwesenheit starten</button>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px">Die Thermostate halten die Temperatur selbstständig bis zum Ende und kehren dann allein zum Wochenprogramm zurück – auch ohne diese App. Zeiten in halben Stunden.</div>
+      </div>
+      <div class="card">
+        <div class="label">Gerade abwesend</div>
+        ${imUrlaub.length ? imUrlaub.map((r) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><div><b>${esc(r.name)}</b><div style="font-size:13px;color:var(--muted)">${fmtT(r.soll)} bis ${fmtDatum(r.bis)}</div></div><button class="chip" data-uende="${r.id}">Beenden</button></div>`).join('')
+          + `<button class="knopf zwei" style="margin-top:12px" data-uende="alle">Alle beenden</button>` : '<div class="leer" style="padding:20px">Kein Raum im Urlaubsmodus.</div>'}
+      </div></div>`;
+  }
+  $('tab-urlaub').onclick = (e) => {
+    const el = $('tab-urlaub');
+    const r = e.target.closest('[data-uraum]');
+    if (r) { const id = Number(r.dataset.uraum); urlaubAuswahl.has(id) ? urlaubAuswahl.delete(id) : urlaubAuswahl.add(id); el.dataset.bis = $('uBis').value; zeichneUrlaub(); return; }
+    const t = e.target.closest('[data-utemp]');
+    if (t) { el.dataset.temp = Math.max(4.5, Math.min(30.5, Number(el.dataset.temp || 15) + Number(t.dataset.utemp))); el.dataset.bis = $('uBis').value; zeichneUrlaub(); return; }
+    if (e.target.id === 'uStart') {
+      const bis = $('uBis').value; if (!bis) { toast('Bitte ein Ende wählen', true); return; }
+      const ids = [...urlaubAuswahl];
+      ausfuehren(() => api('/urlaub', 'POST', { raeume: ids, temp: Number(el.dataset.temp || 15), bis }), 'Abwesenheit gestartet');
+      return;
+    }
+    const ende = e.target.closest('[data-uende]');
+    if (ende) {
+      const ids = ende.dataset.uende === 'alle' ? zustand.raeume.filter((x) => x.modus === 'urlaub').map((x) => x.id) : [Number(ende.dataset.uende)];
+      ausfuehren(() => api('/urlaub', 'DELETE', { raeume: ids }), 'Zurück im Wochenprogramm');
+    }
+  };
+
+  // ---------------------------------------------------------------- Verlauf
+  let verlaufStunden = 24, verlaufDaten = null;
+  async function ladeVerlauf() {
+    try { verlaufDaten = await api('/verlauf?stunden=' + verlaufStunden); zeichneVerlauf(); } catch (e) { toast(e.message, true); }
+  }
+  function zeichneVerlauf() {
+    const el = $('tab-verlauf');
+    const kopf = `<div class="chips" style="margin-bottom:12px">${[[24, '24 Stunden'], [168, '7 Tage'], [720, '30 Tage']].map(([h, n]) => `<button class="chip ${h === verlaufStunden ? 'on' : ''}" data-stunden="${h}">${n}</button>`).join('')}</div>
+      <div class="legende"><span><i style="background:#c2410c"></i>Ist</span><span><i style="background:#2563eb"></i>Soll</span><span><i style="background:#fed7aa;height:8px"></i>Ventil (max.)</span></div>`;
+    if (!verlaufDaten || !verlaufDaten.punkte.length) { el.innerHTML = kopf + '<div class="card leer">Noch keine Aufzeichnung – die App speichert alle 5 Minuten einen Messpunkt.</div>'; return; }
+    const pts = verlaufDaten.punkte; const t0 = Date.now() - verlaufStunden * 3600e3, t1 = Date.now();
+    const W = 600, H = 190, L = 40, R = 8, O = 10, U = 28;
+    const x = (t) => L + (W - L - R) * (t - t0) / (t1 - t0);
+    const karten = verlaufDaten.raeume.map((raum) => {
+      const werte = pts.map((p) => ({ t: p.t, v: p.r[raum.id] || [] }));
+      const temps = werte.flatMap((w) => [w.v[0], w.v[1]]).filter((v) => v != null && v > 4.5);
+      if (!temps.length) return '';
+      const lo = Math.floor(Math.min(...temps) - 1), hi = Math.ceil(Math.max(...temps) + 1);
+      const y = (v) => O + (H - O - U) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+      const linie = (i, stufe) => { let d = '', prev = null; for (const w of werte) { const v = w.v[i]; if (v == null) { prev = null; continue; } const X = x(w.t), Y = y(v); d += prev == null ? `M${X},${Y}h0.01` : stufe ? `H${X}V${Y}` : `L${X},${Y}`; prev = Y; } return d; };
+      const ventil = werte.filter((w) => w.v[2] != null).map((w) => `${x(w.t)},${H - U - (H - O - U) * w.v[2] / 100}`).join(' ');
+      const gitter = []; for (let v = Math.ceil(lo); v <= hi; v += Math.max(1, Math.round((hi - lo) / 4))) gitter.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef2f7"/><text x="${L - 6}" y="${y(v) + 5}" text-anchor="end">${v}°</text>`);
+      const zeit = []; const n = 4; for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n; zeit.push(`<text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}">${new Date(t).toLocaleString('de-DE', verlaufStunden <= 24 ? { hour:'2-digit', minute:'2-digit' } : { day:'2-digit', month:'2-digit' })}</text>`); }
+      return `<div class="card verlauf"><div class="label">${esc(raum.name)}</div><svg viewBox="0 0 ${W} ${H}">${gitter.join('')}
+        ${ventil ? `<polygon points="${x(werte[0].t)},${H - U} ${ventil} ${x(werte[werte.length - 1].t)},${H - U}" fill="#fed7aa" opacity=".6"/>` : ''}
+        <path d="${linie(1, true)}" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 3"/>
+        <path d="${linie(0, false)}" fill="none" stroke="#c2410c" stroke-width="2.2"/>${zeit.join('')}</svg></div>`;
+    }).join('');
+    el.innerHTML = kopf + `<div class="grid">${karten}</div>`;
+  }
+  $('tab-verlauf').onclick = (e) => { const b = e.target.closest('[data-stunden]'); if (b) { verlaufStunden = Number(b.dataset.stunden); ladeVerlauf(); } };
+
+  // ---------------------------------------------------------------- Geräte
+  const KONFIG = [['komfort', 'Komfort °C', 0.5], ['eco', 'Eco °C', 0.5], ['min', 'Minimum °C', 0.5], ['max', 'Maximum °C', 0.5], ['offset', 'Offset °C', 0.5], ['fensterTemp', 'Fenster auf °C', 0.5], ['fensterDauer', 'Fenster auf min', 5]];
+  function zeichneGeraete() {
+    const el = $('tab-geraete');
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const c = zustand.cube;
+    const cubeKarte = `<div class="card"><div class="label">MAX! Cube</div><div class="status">
+      <span class="${c.verbunden ? '' : 'schlecht'}">${c.verbunden ? 'verbunden' : 'nicht verbunden' + (c.fehler ? ': ' + esc(c.fehler) : '')}</span>
+      <span>Adresse ${esc(c.adresse || '–')} (${esc(c.suche || '')})</span>
+      <span>Funk-Auslastung ${c.duty ?? '–'} %</span><span>freie Speicherplätze ${c.frei ?? '–'}</span><span>Firmware ${esc(c.firmware || '–')}</span>
+      ${c.wartend ? `<span>${c.wartend} Befehle in Warteschlange</span>` : ''}
+      <span>Stand ${c.aktualisiert ? new Date(c.aktualisiert).toLocaleTimeString('de-DE') : '–'}</span></div></div>`;
+    const karten = zustand.geraete.map((g) => {
+      const l = g.live || {};
+      const status = [];
+      if (l.batterieSchwach) status.push('<span class="schlecht">Batterie schwach</span>'); else if (g.live) status.push('<span>Batterie ok</span>');
+      if (l.funkFehler) status.push('<span class="schlecht">Funkfehler</span>');
+      if (l.gesperrt) status.push('<span>Bedienung gesperrt</span>');
+      if (l.ventil != null && g.typ !== 'wand') status.push(`<span>Ventil ${l.ventil} %</span>`);
+      if (l.modus) status.push(`<span>${MODUSNAME[l.modus]}</span>`);
+      if (g.typ === 'eco_taster' && g.live) status.push(`<span>${l.offen ? 'Eco aktiv' : 'Auto'}</span>`);
+      const k = g.konfig; const editierbar = k && (g.typ === 'heizkoerper' || g.typ === 'heizkoerper_plus');
+      const werte = k ? `<div class="werte">${KONFIG.filter(([key]) => k[key] !== undefined).map(([key, name, step]) =>
+        `<label>${name}<input type="number" inputmode="decimal" step="${step}" data-k="${key}" value="${k[key]}" ${editierbar ? '' : 'disabled'}></label>`).join('')}</div>
+        ${editierbar ? `<button class="knopf zwei" style="margin-top:10px;padding:9px" data-speichern="${g.rf}">Einstellungen senden</button>` : '<div style="font-size:12px;color:var(--muted);margin-top:6px">Werte des Wandthermostats lassen sich nur am Gerät ändern.</div>'}` : '';
+      return `<div class="card geraet" data-rf="${g.rf}"><div class="kopfzeile"><b>${esc(g.name)}</b><span class="typ">${esc(g.raumName)}</span></div>
+        <div class="typ">${TYPNAME[g.typ] || g.typ} · ${esc(g.serial)} · ${g.rf}</div><div class="status">${status.join('')}</div>${werte}</div>`;
+    }).join('');
+    el.innerHTML = `<div class="grid">${cubeKarte}${karten}</div>`;
+  }
+  $('tab-geraete').onclick = (e) => {
+    const b = e.target.closest('[data-speichern]'); if (!b) return;
+    const karte = b.closest('[data-rf]'); const k = {};
+    karte.querySelectorAll('[data-k]').forEach((i) => { k[i.dataset.k] = Number(i.value.replace(',', '.')); });
+    b.blur();
+    ausfuehren(() => api(`/geraet/${b.dataset.speichern}/konfig`, 'PUT', k), 'Einstellungen gesendet');
+  };
+
+  // ---------------------------------------------------------------- Laden
+  function zeichne() {
+    if (!zustand) return;
+    zeichneKopf();
+    if (tab === 'raeume') zeichneRaeume();
+    if (tab === 'urlaub') zeichneUrlaub();
+    if (tab === 'geraete') zeichneGeraete();
+  }
+  async function laden() { zustand = await api('/zustand'); zeichne(); }
+  async function start() {
+    try { await laden(); $('anmeldung').hidden = true; $('app').hidden = false; }
+    catch (e) { if (e.message !== 'Bitte anmelden') toast(e.message, true); }
+  }
+  setInterval(() => { if (!document.hidden && !$('app').hidden) laden().catch(() => {}); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('app').hidden) laden().catch(() => {}); });
+  start();
+})();
+</script>
+</body>
+</html>

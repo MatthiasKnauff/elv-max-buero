@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Heizplan">
+<meta name="theme-color" content="#f8fafc">
+<title>Heizplan</title>
+<style>
+  :root { --bg:#f8fafc; --card:#fff; --text:#1f2937; --muted:#64748b; --line:#e2e8f0; --accent:#c2410c; --ok:#16a34a; --warn:#d97706; --err:#dc2626; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
+  .wrap { max-width:720px; margin:0 auto; padding:12px clamp(10px,3.5vw,18px); padding-top:calc(12px + env(safe-area-inset-top)); }
+  header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  h1 { font-size:24px; margin:0; }
+  .status { font-size:13px; color:var(--muted); margin:6px 0 12px; }
+  .status.err { color:var(--err); }
+  .menu { position:relative; }
+  .iconbtn { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:6px 10px; font-size:14px; color:var(--text); }
+  .dropdown { position:absolute; right:0; top:40px; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(15,23,42,.12); z-index:10; min-width:230px; overflow:hidden; display:none; }
+  .dropdown.open { display:block; }
+  .dropdown button { display:block; width:100%; text-align:left; border:0; background:none; padding:12px 14px; font-size:15px; color:var(--text); border-bottom:1px solid var(--line); }
+  .dropdown button:last-child { border-bottom:0; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { flex:none; border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:999px; padding:7px 14px; font-size:14px; }
+  .chip.on { background:#fff7ed; border-color:#fdba74; color:var(--accent); font-weight:600; }
+  .card { background:var(--card); border-radius:16px; box-shadow:0 4px 18px rgba(15,23,42,.07); padding:12px; margin:12px 0; }
+  .label { font-size:12px; font-weight:600; letter-spacing:.08em; color:var(--muted); text-transform:uppercase; margin:0 0 8px; }
+  .week .row { display:grid; grid-template-columns:28px 1fr 12px; align-items:center; gap:8px; padding:5px 4px; border-radius:10px; }
+  .week .row.sel { background:#fff7ed; }
+  .week .day { font-weight:600; font-size:13px; }
+  .bar { position:relative; height:22px; border-radius:6px; overflow:hidden; background:#f1f5f9; }
+  .bar span { position:absolute; top:0; bottom:0; }
+  .ticks { display:grid; grid-template-columns:28px 1fr 12px; gap:8px; padding:0 4px; font-size:10px; color:var(--muted); }
+  .ticks div:nth-child(2) { display:flex; justify-content:space-between; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#cbd5e1; }
+  .dot.ok { background:var(--ok); } .dot.offen { background:var(--warn); } .dot.fehler { background:var(--err); }
+  .pt { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .pt:last-child { border-bottom:0; }
+  .pt input[type=time] { font:inherit; font-size:17px; font-weight:600; border:1px solid var(--line); border-radius:10px; padding:6px 8px; background:#f8fafc; color:var(--text); min-width:96px; }
+  .temp { display:flex; align-items:center; justify-content:flex-end; gap:6px; }
+  .round { width:36px; height:36px; border-radius:50%; border:1px solid var(--line); background:#f8fafc; font-size:20px; line-height:1; color:var(--text); }
+  .tval { min-width:66px; text-align:center; font-size:17px; font-weight:600; color:var(--accent); }
+  .del { border:0; background:none; color:var(--muted); font-size:20px; padding:4px 8px; }
+  .quick { display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; grid-column:1 / -1; }
+  .quick button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:3px 10px; font-size:12px; color:var(--muted); }
+  .add { width:100%; margin-top:10px; border:1px dashed #cbd5e1; background:#f8fafc; border-radius:12px; padding:10px; font-size:15px; color:var(--text); }
+  .add:disabled { opacity:.45; }
+  .hint { font-size:12px; color:var(--muted); margin-top:8px; }
+  .copy .chips { flex-wrap:wrap; overflow:visible; }
+  .bottom { position:fixed; left:0; right:0; bottom:0; background:rgba(255,255,255,.96); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); display:flex; gap:10px; justify-content:center; backdrop-filter:blur(8px); }
+  .bottom button { flex:1; max-width:340px; border-radius:12px; padding:12px; font-size:16px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--text); }
+  .bottom .primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .bottom button:disabled { opacity:.4; }
+  .empty { text-align:center; padding:30px 10px; color:var(--muted); }
+  .empty button { margin-top:12px; }
+  .token { display:none; }
+  .token.show { display:block; }
+  .token input { width:100%; font:inherit; padding:10px; border:1px solid var(--line); border-radius:10px; margin:8px 0; }
+  .chart { width:100%; height:auto; display:block; touch-action:none; user-select:none; -webkit-user-select:none; margin:2px 0 6px; }
+  .chart .seg { cursor:move; }
+  .chart .zt { font-size:22px; font-weight:700; fill:#c2410c; }
+  .chart .hdl { cursor:ew-resize; }
+  .chart text { font-size:22px; fill:#64748b; pointer-events:none; }
+  .chart .tl { font-size:24px; font-weight:600; fill:#1f2937; }
+  .chart .tip { font-size:26px; font-weight:700; fill:#fff; }
+  .week .row[draggable=true] .day { cursor:grab; }
+  .week .row.drop, .chip.drop { outline:2px dashed #fb923c; outline-offset:2px; }
+  .chip[draggable=true] { cursor:grab; }
+  .funk { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:13px; color:var(--muted); }
+  .funk .meter { position:relative; flex:1; height:10px; border-radius:999px; background:#e2e8f0; overflow:hidden; }
+  .funk .meter i { position:absolute; left:0; top:0; bottom:0; border-radius:999px; transition:width .4s, background .4s; }
+  .funk .meter b { position:absolute; top:-2px; bottom:-2px; width:2px; background:#94a3b8; }
+  .funk strong { min-width:42px; text-align:right; color:var(--text); }
+  .toast { position:fixed; left:50%; bottom:calc(90px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#1f2937; color:#fff; padding:9px 16px; border-radius:999px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; text-align:center; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Heizplan</h1>
+    <div class="menu">
+      <button class="iconbtn" id="menuBtn" aria-label="Menü">⋯</button>
+      <div class="dropdown" id="menu">
+        <button id="mSync">Jetzt an Thermostate senden</button>
+        <button id="mImport">Aus Thermostaten neu einlesen</button>
+        <button id="mToken">Zugangs-Token ändern</button>
+      </div>
+    </div>
+  </header>
+  <div class="status" id="status">Lade …</div>
+  <div class="funk" id="funk" hidden title="Funk-Auslastung des MAX! Cube in der laufenden Stunde. Ab 60 % pausiert die Übertragung des Heizplans, bei 100 % nimmt der Cube keine Funkbefehle mehr an.">
+    <span>Funk-Auslastung</span>
+    <div class="meter"><i id="funkBar"></i><b style="left:60%"></b></div>
+    <strong id="funkWert">–</strong>
+  </div>
+
+  <div class="card token" id="tokenCard">
+    <div class="label">Anmeldung</div>
+    <div>openHAB verlangt einen Zugangs-Token. Du erzeugst ihn in openHAB unter deinem Profil (unten links auf den Benutzernamen tippen) → „API-Tokens“ → „Token erstellen“.</div>
+    <input id="tokenInput" placeholder="oh.heizplan.…" autocomplete="off">
+    <button class="iconbtn" id="tokenSave">Speichern</button>
+  </div>
+
+  <div id="main"></div>
+</div>
+
+<div class="bottom">
+  <button id="discard" disabled>Verwerfen</button>
+  <button id="undo" disabled title="Rückgängig (Strg+Z)" aria-label="Rückgängig" style="flex:0 0 58px;font-size:22px">↶</button>
+  <button id="save" class="primary" disabled>Speichern</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const TAGE = ['mo','di','mi','do','fr','sa','so'];
+  const TAGNAME = { mo:'Mo', di:'Di', mi:'Mi', do:'Do', fr:'Fr', sa:'Sa', so:'So' };
+  const QUICK = [4.5, 12, 17, 19, 21, 23];
+  const MAX_PUNKTE = 6;
+  const ITEM_FUNK = 'MAX_Cube_LAN_Gateway_Auslastungsgrad';   // Kanal „duty_cycle“ der MAX!-Cube-Bridge
+  let funk = null;
+
+  let token = '';
+  try { token = localStorage.getItem('heizplan_token') || ''; } catch (e) { /* kein Speicher */ }
+
+  let gespeichert = null;   // Plan wie in openHAB
+  let plan = null;          // Arbeitskopie
+  let status = null;
+  let raum = null, tag = 'mo';
+  let verlauf = [];         // Rückgängig-Stapel (Plan-Kopien)
+
+  const merken = () => { verlauf.push(JSON.stringify(plan)); if (verlauf.length > 50) verlauf.shift(); };
+  const rueckgaengig = () => { if (!verlauf.length) return; plan = JSON.parse(verlauf.pop()); render(); };
+  const sortiere = (pl) => { Object.values(pl.raeume || {}).forEach((ra) => Object.values(ra.tage || {}).forEach((l) => l.sort((a, b) => zuMin(a[0]) - zuMin(b[0])))); return pl; };
+
+  const $ = (id) => document.getElementById(id);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const dirty = () => plan && gespeichert && JSON.stringify(plan) !== JSON.stringify(gespeichert);
+
+  function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2600); }
+
+  async function api(path, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const r = await fetch('/rest' + path, Object.assign({}, opts, { headers }));
+    if (r.status === 401 || r.status === 403) { $('tokenCard').classList.add('show'); throw new Error('Anmeldung nötig'); }
+    if (!r.ok) throw new Error('openHAB antwortet mit ' + r.status);
+    return r;
+  }
+  const lesen = async (item) => (await api('/items/' + item + '/state')).text();
+  const befehl = (item, text) => api('/items/' + item, { method:'POST', headers:{ 'Content-Type':'text/plain' }, body:text });
+
+  // ---------- Datenquelle ----------
+  // Dieselbe Seite läuft in openHAB (unter /static/, Daten über Items) und in der eigenständigen
+  // MAX!-Heizungs-App (Daten über deren /api). Nur dieser Abschnitt unterscheidet sich.
+  const OPENHAB = location.pathname.startsWith('/static/');
+  const quelleOpenhab = {
+    plan: async () => { try { return JSON.parse(await lesen('Heizplan_Daten')); } catch (e) { if (e.message === 'Anmeldung nötig') throw e; return null; } },
+    status: async () => { try { return JSON.parse(await lesen('Heizplan_Status')); } catch (e) { return null; } },
+    funk: async () => { try { const v = parseFloat(await lesen(ITEM_FUNK)); return isNaN(v) ? null : v; } catch (e) { if (e.message === 'Anmeldung nötig') throw e; return null; } },
+    speichern: (p) => befehl('Heizplan_Daten', JSON.stringify(p)),
+    einlesen: async () => { await befehl('Heizplan_Befehl', 'einlesen'); return 20000; },
+    senden: () => befehl('Heizplan_Befehl', 'senden'),
+  };
+  async function appApi(pfad, methode = 'GET', body) {
+    const r = await fetch('/api' + pfad, { method:methode, headers:{ 'Content-Type':'application/json', 'X-Heizung':'1' }, body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) { (window.top || window).location.href = '/'; throw new Error('Anmeldung nötig'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.fehler || ('Fehler ' + r.status));
+    return j;
+  }
+  let appPlanAntwort = null;
+  const quelleApp = {
+    plan: async () => { appPlanAntwort = await appApi('/plan'); return appPlanAntwort.plan; },
+    status: async () => appPlanAntwort ? { meldung: appPlanAntwort.meldung, tage: appPlanAntwort.status, fehler: false } : null,
+    funk: async () => { const z = await appApi('/zustand'); return z.cube.duty; },
+    speichern: (p) => appApi('/plan', 'PUT', p),
+    einlesen: async () => { await appApi('/plan/einlesen', 'POST'); return 300; },
+    senden: () => appApi('/plan/senden', 'POST'),
+  };
+  const quelle = OPENHAB ? quelleOpenhab : quelleApp;
+  if (!OPENHAB) {
+    // in der Heizungs-App: Titel und Funk-Anzeige stehen schon im App-Kopf
+    $('mToken').hidden = true;
+    document.querySelector('h1').style.display = 'none';
+    document.querySelector('header').style.justifyContent = 'flex-end';
+    document.getElementById('funk').style.display = 'none';
+  }
+
+  // ---------- Zeit- und Temperaturhilfen ----------
+  const zuMin = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  const zuHHMM = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const fmtT = (t) => t <= 4.5 ? 'aus' : String(t).replace('.', ',') + ' °C';
+  function farbe(t) {
+    if (t <= 4.5) return '#e2e8f0';
+    // 12 °C hellblau → 18 °C hellgelb → 23 °C orange
+    const stops = [[12, [147, 197, 253]], [18, [253, 230, 138]], [23, [249, 115, 22]]];
+    const v = Math.max(12, Math.min(23, t));
+    const i = v <= 18 ? 0 : 1, [t0, c0] = stops[i], [t1, c1] = stops[i + 1], x = (v - t0) / (t1 - t0);
+    return 'rgb(' + c0.map((c, k) => Math.round(c + (c1[k] - c) * x)).join(',') + ')';
+  }
+  /** Schaltpunkte → Abschnitte über 24 h (vor dem ersten Punkt gilt der letzte) */
+  function abschnitte(punkte) {
+    const p = punkte.map(([z, t]) => ({ m: zuMin(z), t })).sort((a, b) => a.m - b.m);
+    if (!p.length) return [];
+    const out = [];
+    if (p[0].m > 0) out.push({ von: 0, bis: p[0].m, t: p[p.length - 1].t });
+    p.forEach((x, i) => out.push({ von: x.m, bis: i + 1 < p.length ? p[i + 1].m : 1440, t: x.t }));
+    return out;
+  }
+
+  // ---------- Darstellung ----------
+  function render() {
+    const main = $('main');
+    $('save').disabled = !dirty();
+    $('discard').disabled = !dirty();
+    $('undo').disabled = !verlauf.length;
+    renderStatus();
+
+    if (!plan || !Object.keys(plan.raeume || {}).length) {
+      main.innerHTML = `<div class="card empty">Noch kein Heizplan vorhanden.<br>Die Regel liest beim ersten Start die Wochenprogramme aus deinen Thermostaten ein.<br><button class="iconbtn" id="eImport">Jetzt aus Thermostaten einlesen</button></div>`;
+      $('eImport').onclick = einlesen;
+      return;
+    }
+    const ids = Object.keys(plan.raeume).sort((a, b) => plan.raeume[a].name.localeCompare(plan.raeume[b].name, 'de'));
+    if (!raum || !plan.raeume[raum]) raum = ids[0];
+    const r = plan.raeume[raum];
+    const tageStatus = (status && status.tage && status.tage[raum]) || {};
+
+    let html = '<div class="chips">' + ids.map((id) =>
+      `<button class="chip ${id === raum ? 'on' : ''}" data-raum="${id}" draggable="true" title="Auf einen anderen Raum ziehen, um die ganze Woche zu kopieren">${esc(plan.raeume[id].name)}</button>`).join('') + '</div>';
+
+    // Wochenübersicht
+    html += '<div class="card week"><div class="label">Woche</div>';
+    for (const t of TAGE) {
+      const bars = abschnitte(r.tage[t]).map((a) =>
+        `<span style="left:${a.von / 14.4}%;width:${(a.bis - a.von) / 14.4}%;background:${farbe(a.t)}" title="${zuHHMM(a.von)}–${zuHHMM(a.bis)} ${fmtT(a.t)}"></span>`).join('');
+      const geaendert = gespeichert && gespeichert.raeume[raum] && JSON.stringify(gespeichert.raeume[raum].tage[t]) !== JSON.stringify(r.tage[t]);
+      const st = geaendert ? '' : (tageStatus[t] || '');
+      html += `<div class="row ${t === tag ? 'sel' : ''}" data-tag="${t}" draggable="true" title="Auf einen anderen Tag ziehen, um ihn zu kopieren"><div class="day">${TAGNAME[t]}</div><div class="bar">${bars}</div><div class="dot ${st}" title="${stText(st, geaendert)}"></div></div>`;
+    }
+    html += '<div class="ticks"><div></div><div><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div><div></div></div>';
+    html += '<div class="hint">Einen Tag auf einen anderen ziehen kopiert ihn, einen Raum auf einen anderen Raum die ganze Woche. Punkte: grün = im Thermostat, orange = wird übertragen, rot = nicht bestätigt, grau = noch nicht gespeichert.</div></div>';
+
+    // Tageseditor
+    r.tage[tag].sort((a, b) => zuMin(a[0]) - zuMin(b[0]));
+    const punkte = r.tage[tag].map((p, i) => ({ p, i }));
+    html += `<div class="card"><div class="label">${langName(tag)} · Schaltpunkte</div>
+      <svg class="chart" id="chart" viewBox="0 0 1000 345" aria-label="Tagesverlauf"></svg>
+      <div class="hint" style="margin-top:0">Linien seitlich ziehen = Uhrzeit · Fläche seitlich ziehen = ganzen Block verschieben · Fläche hoch/runter oder Mausrad = Temperatur · Doppelklick auf eine Fläche = neuer Schaltpunkt · Doppelklick oder Rechtsklick auf eine Linie = löschen · Alt-Taste = 5-Minuten-Raster</div>`;
+    for (const { p, i } of punkte) {
+      html += `<div class="pt"><input type="time" step="300" value="${p[0]}" data-zeit="${i}">
+        <div class="temp"><button class="round" data-minus="${i}">−</button><div class="tval">${fmtT(p[1])}</div><button class="round" data-plus="${i}">+</button></div>
+        <button class="del" data-del="${i}" aria-label="Löschen" ${r.tage[tag].length <= 1 ? 'disabled' : ''}>✕</button>
+        <div class="quick">${QUICK.map((q) => `<button data-q="${i}:${q}">${fmtT(q)}</button>`).join('')}</div></div>`;
+    }
+    html += `<button class="add" id="add" ${r.tage[tag].length >= MAX_PUNKTE ? 'disabled' : ''}>+ Schaltpunkt</button>`;
+    html += `<div class="hint">Ab der Uhrzeit gilt die Temperatur bis zum nächsten Schaltpunkt. Vor dem ersten Punkt gilt die Temperatur des letzten. Höchstens ${MAX_PUNKTE} Punkte pro Tag.</div></div>`;
+
+    // Kopieren
+    html += `<div class="card copy"><div class="label">${langName(tag)} übernehmen für</div><div class="chips">
+      <button class="chip" data-kopie="mo,di,mi,do,fr">Mo–Fr</button>
+      <button class="chip" data-kopie="sa,so">Sa + So</button>
+      <button class="chip" data-kopie="${TAGE.join(',')}">alle Tage</button></div>`;
+    if (ids.length > 1) {
+      html += `<div class="label" style="margin-top:12px">Ganze Woche von ${esc(r.name)} übernehmen für</div><div class="chips">` +
+        ids.filter((id) => id !== raum).map((id) => `<button class="chip" data-raumkopie="${id}">${esc(plan.raeume[id].name)}</button>`).join('') +
+        `<button class="chip" data-raumkopie="*">alle Räume</button></div>`;
+    }
+    html += '</div>';
+    main.innerHTML = html;
+    binden();
+    zeichne();
+    diagrammBinden();
+    ziehenBinden();
+  }
+
+  function renderFunk() {
+    // Live-Wert aus openHAB, sonst der Wert, den der Cube beim letzten Heizplan-Lauf gemeldet hat
+    const wert = funk != null ? funk : (status && status.duty != null ? status.duty : null);
+    $('funk').hidden = wert == null;
+    if (wert == null) return;
+    const v = Math.max(0, Math.min(100, wert));
+    $('funkBar').style.width = v + '%';
+    $('funkBar').style.background = v < 50 ? 'var(--ok)' : v < 80 ? 'var(--warn)' : 'var(--err)';
+    $('funkWert').textContent = Math.round(v) + ' %';
+  }
+
+  function renderStatus() {
+    renderFunk();
+    const el = $('status');
+    if (!status) { el.textContent = dirty() ? 'Ungespeicherte Änderungen' : ''; el.className = 'status'; return; }
+    const zeit = status.zeit ? new Date(status.zeit).toLocaleString('de-DE', { weekday:'short', hour:'2-digit', minute:'2-digit' }) : '';
+    el.textContent = (dirty() ? 'Ungespeicherte Änderungen · ' : '') + (status.meldung || '') + (zeit ? ' (' + zeit + ')' : '');
+    el.className = 'status' + (status.fehler ? ' err' : '');
+  }
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  const langName = (t) => ({ mo:'Montag', di:'Dienstag', mi:'Mittwoch', do:'Donnerstag', fr:'Freitag', sa:'Samstag', so:'Sonntag' }[t]);
+  const stText = (st, g) => g ? 'noch nicht gespeichert' : ({ ok:'im Thermostat', offen:'wird übertragen', fehler:'nicht bestätigt' }[st] || '');
+
+  function binden() {
+    const r = plan.raeume[raum];
+    const liste = r.tage[tag];
+    document.querySelectorAll('[data-raum]').forEach((b) => b.onclick = () => { raum = b.dataset.raum; render(); });
+    document.querySelectorAll('[data-tag]').forEach((b) => b.onclick = () => { tag = b.dataset.tag; render(); });
+    // Uhrzeit erst übernehmen, wenn das Feld verlassen wird (Enter/Tab/Klick daneben) –
+    // sonst springt der Fokus nach jeder getippten Stunde aus dem Feld.
+    document.querySelectorAll('[data-zeit]').forEach((inp) => {
+      inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
+      inp.onblur = () => {
+        const i = +inp.dataset.zeit;
+        if (!inp.value) { inp.value = liste[i][0]; return; }
+        let m = Math.round(zuMin(inp.value) / 5) * 5; if (m >= 1440) m = 1435;
+        const z = zuHHMM(m);
+        if (z === liste[i][0]) return;
+        if (liste.some((p, j) => j !== i && p[0] === z)) { toast('Diese Uhrzeit gibt es schon'); render(); return; }
+        merken(); liste[i][0] = z; render();
+      };
+    });
+    const setT = (i, t) => { merken(); liste[i][1] = Math.max(4.5, Math.min(30.5, Math.round(t * 2) / 2)); render(); };
+    document.querySelectorAll('[data-minus]').forEach((b) => b.onclick = () => setT(+b.dataset.minus, liste[+b.dataset.minus][1] - 0.5));
+    document.querySelectorAll('[data-plus]').forEach((b) => b.onclick = () => setT(+b.dataset.plus, liste[+b.dataset.plus][1] + 0.5));
+    document.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { const [i, q] = b.dataset.q.split(':'); setT(+i, +q); });
+    document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { if (liste.length > 1) { merken(); liste.splice(+b.dataset.del, 1); render(); } });
+    const add = $('add');
+    if (add) add.onclick = () => {
+      const belegt = new Set(liste.map((p) => zuMin(p[0])));
+      let m = 12 * 60; const sorted = [...liste].sort((a, b) => zuMin(a[0]) - zuMin(b[0]));
+      if (sorted.length) m = Math.min(zuMin(sorted[sorted.length - 1][0]) + 60, 1435);
+      while (belegt.has(m)) m = (m + 15) % 1440;
+      merken(); liste.push([zuHHMM(m), 21]); render();
+    };
+    document.querySelectorAll('[data-kopie]').forEach((b) => b.onclick = () => {
+      const ziel = b.dataset.kopie.split(',').filter((t) => t !== tag);
+      merken(); ziel.forEach((t) => { r.tage[t] = clone(liste); });
+      toast(langName(tag) + ' übernommen für ' + ziel.map((t) => TAGNAME[t]).join(', ')); render();
+    });
+    document.querySelectorAll('[data-raumkopie]').forEach((b) => b.onclick = () => {
+      const ziel = b.dataset.raumkopie === '*' ? Object.keys(plan.raeume).filter((id) => id !== raum) : [b.dataset.raumkopie];
+      merken(); ziel.forEach((id) => { plan.raeume[id].tage = clone(r.tage); });
+      toast('Woche übernommen für ' + ziel.map((id) => plan.raeume[id].name).join(', ')); render();
+    });
+  }
+
+  // ---------- Tagesdiagramm mit Ziehen & Ablegen ----------
+  const G = { x0:60, x1:985, yTop:80, yBot:300, tMin:4.5, tMax:26 };
+  const xVon = (m) => G.x0 + (G.x1 - G.x0) * m / 1440;
+  const yVon = (t) => G.yBot - (G.yBot - G.yTop) * (Math.min(G.tMax, Math.max(G.tMin, t)) - G.tMin) / (G.tMax - G.tMin);
+  const minVonX = (x) => (x - G.x0) / (G.x1 - G.x0) * 1440;
+  const tVonY = (y) => G.tMin + (G.yBot - y) / (G.yBot - G.yTop) * (G.tMax - G.tMin);
+  let zug = null;   // laufender Ziehvorgang
+  let tipp = null;  // für Doppelklick/Doppeltipp
+
+  /** Abschnitte mit „Besitzer“ = Index des Schaltpunkts, dessen Temperatur dort gilt */
+  function abschnitteMitBesitzer(liste) {
+    const n = liste.length, out = [];
+    if (!n) return out;
+    const m0 = zuMin(liste[0][0]);
+    if (m0 > 0) out.push({ von:0, bis:m0, t:liste[n - 1][1], i:n - 1 });
+    liste.forEach((p, i) => out.push({ von:zuMin(p[0]), bis:i + 1 < n ? zuMin(liste[i + 1][0]) : 1440, t:p[1], i }));
+    return out;
+  }
+
+  function zeichne() {
+    const svg = $('chart'); if (!svg) return;
+    const liste = plan.raeume[raum].tage[tag];
+    let h = '';
+    for (const t of [5, 10, 15, 20, 25]) h += `<line x1="${G.x0}" x2="${G.x1}" y1="${yVon(t)}" y2="${yVon(t)}" stroke="#eef2f7"/><text x="${G.x0 - 8}" y="${yVon(t) + 7}" text-anchor="end">${t === 5 ? 'aus' : t + '°'}</text>`;
+    for (let s = 0; s <= 24; s += 3) h += `<line x1="${xVon(s * 60)}" x2="${xVon(s * 60)}" y1="${G.yTop}" y2="${G.yBot}" stroke="#eef2f7"/><text x="${xVon(s * 60)}" y="${G.yBot + 30}" text-anchor="middle">${s}</text>`;
+    for (const a of abschnitteMitBesitzer(liste)) {
+      const x = xVon(a.von), w = xVon(a.bis) - x, y = yVon(a.t);
+      const aktiv = zug && zug.art === 'temp' && zug.bewegt && zug.i === a.i;
+      h += `<rect class="seg" data-seg="${a.i}" data-von="${a.von}" data-bis="${a.bis}" x="${x}" y="${y}" width="${w}" height="${G.yBot - y}" fill="${farbe(a.t)}" opacity="${aktiv ? 1 : 0.85}"/>`;
+      h += `<line x1="${x}" x2="${x + w}" y1="${y}" y2="${y}" stroke="${aktiv ? '#c2410c' : '#475569'}" stroke-width="${aktiv ? 5 : 3}" pointer-events="none"/>`;
+      if (w > 70) h += `<text class="tl" x="${x + w / 2}" y="${Math.max(y - 8, G.yTop + 18)}" text-anchor="middle">${fmtT(a.t)}</text>`;
+    }
+    const letzteX = [-999, -999];   // zwei Beschriftungszeilen, damit nahe Zeiten sich nicht überdecken
+    liste.forEach((p, i) => {
+      const x = xVon(zuMin(p[0]));
+      const aktiv = zug && zug.bewegt && ((zug.art === 'zeit' && zug.i === i) || (zug.modus === 'block' && zug.bewegtePunkte.includes(i)));
+      h += `<line x1="${x}" x2="${x}" y1="${G.yTop - 16}" y2="${G.yBot}" stroke="#c2410c" stroke-width="${aktiv ? 5 : 3}" stroke-dasharray="${aktiv ? '' : '8 6'}" pointer-events="none"/>`;
+      h += `<circle cx="${x}" cy="${G.yTop - 16}" r="${aktiv ? 13 : 10}" fill="#c2410c" pointer-events="none"/>`;
+      const zeile = x - letzteX[0] >= 78 ? 0 : 1;
+      letzteX[zeile] = x;
+      const tx = Math.min(Math.max(x, G.x0 - 20), 970);
+      h += `<text class="zt" x="${tx}" y="${zeile === 0 ? 44 : 20}" text-anchor="middle">${p[0]}</text>`;
+      h += `<rect class="hdl" data-hdl="${i}" x="${x - 16}" y="0" width="32" height="${G.yBot}" fill="transparent"/>`;
+    });
+    if (zug && zug.tip) {
+      const tw = zug.tip.length * 15 + 24, tx = Math.min(Math.max(zug.tipX - tw / 2, 4), 996 - tw);
+      h += `<rect x="${tx}" y="${G.yBot - 52}" width="${tw}" height="42" rx="10" fill="#1f2937"/><text class="tip" x="${tx + tw / 2}" y="${G.yBot - 22}" text-anchor="middle">${zug.tip}</text>`;
+    }
+    svg.innerHTML = h;
+  }
+
+  function svgPunkt(e) {
+    const rc = $('chart').getBoundingClientRect();
+    return { x:(e.clientX - rc.left) * 1000 / rc.width, y:(e.clientY - rc.top) * 345 / rc.height };
+  }
+
+  function nachZiehen() {
+    zug = null;
+    render();   // Liste, Wochenbalken und Knöpfe auf den neuen Stand bringen
+  }
+
+  function diagrammBinden() {
+    const svg = $('chart'); if (!svg) return;
+    const liste = () => plan.raeume[raum].tage[tag];
+
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      const ziel = e.target, pt = svgPunkt(e);
+      if (ziel.dataset.hdl !== undefined) {
+        const i = +ziel.dataset.hdl;
+        zug = { art:'zeit', i, start:pt, bewegt:false, vorher:JSON.stringify(plan) };
+      } else if (ziel.dataset.seg !== undefined) {
+        const i = +ziel.dataset.seg;
+        zug = { art:'temp', i, start:pt, t0:liste()[i][1], von:+ziel.dataset.von, bis:+ziel.dataset.bis,
+                orig:liste().map((p) => zuMin(p[0])), bewegt:false, bewegtePunkte:[], vorher:JSON.stringify(plan) };
+      } else return;
+      svg.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+
+    svg.addEventListener('pointermove', (e) => {
+      if (!zug) return;
+      const pt = svgPunkt(e), l = liste();
+      if (!zug.bewegt && Math.hypot(pt.x - zug.start.x, pt.y - zug.start.y) < 6) return;
+      if (!zug.bewegt) {
+        zug.bewegt = true; verlauf.push(zug.vorher);
+        if (zug.art === 'temp') zug.modus = Math.abs(pt.x - zug.start.x) > Math.abs(pt.y - zug.start.y) ? 'block' : 'temp';
+      }
+      if (zug.art === 'zeit') {
+        const raster = e.altKey ? 5 : 15;
+        const vor = zug.i > 0 ? zuMin(l[zug.i - 1][0]) + 5 : 0;
+        const nach = zug.i + 1 < l.length ? zuMin(l[zug.i + 1][0]) - 5 : 1435;
+        let m = Math.round(minVonX(pt.x) / raster) * raster;
+        const vorR = Math.ceil(vor / raster) * raster, nachR = Math.floor(nach / raster) * raster;
+        m = vorR <= nachR ? Math.max(vorR, Math.min(nachR, m)) : Math.max(vor, Math.min(nach, m));
+        l[zug.i][0] = zuHHMM(m);
+        zug.tip = zuHHMM(m); zug.tipX = xVon(m);
+      } else if (zug.modus === 'block') {
+        // ganzen Block verschieben: Anfangs- und Endpunkt gleichzeitig, Dauer bleibt
+        const raster = e.altKey ? 5 : 15, o = zug.orig, n = o.length;
+        const L = zug.von > 0 ? o.indexOf(zug.von) : -1;
+        const R = zug.bis < 1440 ? o.indexOf(zug.bis) : -1;
+        let lo = -1440, hi = 1440;
+        if (L >= 0) { lo = Math.max(lo, (L > 0 && L - 1 !== R ? o[L - 1] + 5 : 0) - o[L]); if (R < 0) hi = Math.min(hi, 1435 - o[L]); }
+        if (R >= 0) { hi = Math.min(hi, (R + 1 < n && R + 1 !== L ? o[R + 1] - 5 : 1435) - o[R]); if (L < 0) lo = Math.max(lo, 0 - o[R]); }
+        let d = Math.round((minVonX(pt.x) - minVonX(zug.start.x)) / raster) * raster;
+        const loR = Math.ceil(lo / raster) * raster, hiR = Math.floor(hi / raster) * raster;
+        d = loR <= hiR ? Math.max(loR, Math.min(hiR, d)) : Math.max(lo, Math.min(hi, d));
+        zug.bewegtePunkte = [L, R].filter((k) => k >= 0);
+        zug.bewegtePunkte.forEach((k) => { l[k][0] = zuHHMM(o[k] + d); });
+        const a = L >= 0 ? o[L] + d : 0, b = R >= 0 ? o[R] + d : 1440;
+        zug.tip = zuHHMM(a) + '–' + (b >= 1440 ? '24:00' : zuHHMM(b)); zug.tipX = xVon((a + b) / 2);
+      } else {
+        const t = Math.max(4.5, Math.min(30.5, Math.round(tVonY(yVon(zug.t0) + (pt.y - zug.start.y)) * 2) / 2));
+        l[zug.i][1] = t;
+        zug.tip = fmtT(t); zug.tipX = pt.x;
+      }
+      zeichne();
+      $('save').disabled = !dirty(); $('discard').disabled = !dirty();
+    });
+
+    const ende = (e) => {
+      if (!zug) return;
+      const war = zug;
+      if (war.bewegt) { nachZiehen(); return; }
+      zug = null;
+      // Doppelklick / Doppeltipp erkennen (eigene Erkennung, damit es auch am iPhone geht)
+      const pt = svgPunkt(e), jetzt = Date.now();
+      const doppelt = tipp && jetzt - tipp.zeit < 400 && Math.abs(pt.x - tipp.x) < 30 && tipp.art === war.art && tipp.i === war.i;
+      tipp = { zeit:jetzt, x:pt.x, art:war.art, i:war.i };
+      if (!doppelt) return;
+      tipp = null;
+      const l = liste();
+      if (war.art === 'zeit') {
+        if (l.length > 1) { merken(); l.splice(war.i, 1); render(); } else toast('Ein Schaltpunkt muss bleiben');
+      } else {
+        if (l.length >= MAX_PUNKTE) { toast('Höchstens ' + MAX_PUNKTE + ' Schaltpunkte pro Tag'); return; }
+        let m = Math.round(minVonX(pt.x) / 15) * 15;
+        m = Math.max(0, Math.min(1435, m));
+        if (l.some((p) => zuMin(p[0]) === m)) return;
+        merken(); l.push([zuHHMM(m), l[war.i][1]]); l.sort((a, b) => zuMin(a[0]) - zuMin(b[0]));
+        render(); toast('Schaltpunkt ' + zuHHMM(m) + ' eingefügt – Fläche hoch/runter ziehen für die Temperatur');
+      }
+    };
+    svg.addEventListener('pointerup', ende);
+    svg.addEventListener('pointercancel', () => { if (zug && zug.bewegt) nachZiehen(); zug = null; });
+
+    svg.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const l = liste();
+      if (e.target.dataset.hdl !== undefined && l.length > 1) { merken(); l.splice(+e.target.dataset.hdl, 1); render(); }
+    });
+
+    let radTimer = null;
+    svg.addEventListener('wheel', (e) => {
+      if (e.target.dataset.seg === undefined) return;
+      e.preventDefault();
+      const l = liste(), i = +e.target.dataset.seg;
+      if (!radTimer) merken();             // eine Mausrad-Folge = ein Rückgängig-Schritt
+      clearTimeout(radTimer); radTimer = setTimeout(() => { radTimer = null; render(); }, 600);
+      l[i][1] = Math.max(4.5, Math.min(30.5, l[i][1] + (e.deltaY < 0 ? 0.5 : -0.5)));
+      zeichne(); $('save').disabled = !dirty(); $('discard').disabled = !dirty(); $('undo').disabled = false;
+    }, { passive:false });
+  }
+
+  // ---------- Tage und Räume per Ziehen kopieren ----------
+  function ziehenBinden() {
+    const herkunft = {};
+    const leeren = () => document.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+    document.querySelectorAll('.week .row[draggable]').forEach((row) => {
+      row.addEventListener('dragstart', (e) => { herkunft.tag = row.dataset.tag; herkunft.raum = null; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', 'tag:' + row.dataset.tag); });
+      row.addEventListener('dragover', (e) => { if (herkunft.tag && herkunft.tag !== row.dataset.tag) { e.preventDefault(); leeren(); row.classList.add('drop'); } });
+      row.addEventListener('dragleave', () => row.classList.remove('drop'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault(); leeren();
+        const von = herkunft.tag, nach = row.dataset.tag; if (!von || von === nach) return;
+        const r = plan.raeume[raum];
+        merken(); r.tage[nach] = clone(r.tage[von]); tag = nach;
+        toast(langName(von) + ' nach ' + langName(nach) + ' kopiert'); render();
+      });
+      row.addEventListener('dragend', () => { herkunft.tag = null; leeren(); });
+    });
+    document.querySelectorAll('.chip[data-raum][draggable]').forEach((chip) => {
+      chip.addEventListener('dragstart', (e) => { herkunft.raum = chip.dataset.raum; herkunft.tag = null; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', 'raum:' + chip.dataset.raum); });
+      chip.addEventListener('dragover', (e) => { if (herkunft.raum && herkunft.raum !== chip.dataset.raum) { e.preventDefault(); leeren(); chip.classList.add('drop'); } });
+      chip.addEventListener('dragleave', () => chip.classList.remove('drop'));
+      chip.addEventListener('drop', (e) => {
+        e.preventDefault(); leeren();
+        const von = herkunft.raum, nach = chip.dataset.raum; if (!von || von === nach) return;
+        if (!confirm('Ganze Woche von ' + plan.raeume[von].name + ' nach ' + plan.raeume[nach].name + ' kopieren?')) return;
+        merken(); plan.raeume[nach].tage = clone(plan.raeume[von].tage); raum = nach;
+        toast('Woche kopiert'); render();
+      });
+      chip.addEventListener('dragend', () => { herkunft.raum = null; leeren(); });
+    });
+  }
+
+  // ---------- Laden / Speichern ----------
+  async function ladePlan(erzwingen) {
+    const p = await quelle.plan();
+    if (!p) { if (erzwingen || !gespeichert) { gespeichert = { raeume:{} }; plan = { raeume:{} }; } return; }
+    const neu = JSON.stringify(p) !== JSON.stringify(gespeichert);
+    sortiere(p);
+    if (neu && (erzwingen || !dirty())) { gespeichert = p; plan = clone(p); verlauf = []; }
+    else if (neu) gespeichert = p;
+  }
+  async function ladeStatus() {
+    status = await quelle.status();
+  }
+  async function ladeFunk() {
+    funk = await quelle.funk();
+  }
+  async function aktualisieren(erzwingen) {
+    try { await ladePlan(erzwingen); await Promise.all([ladeStatus(), ladeFunk()]); $('tokenCard').classList.remove('show'); render(); }
+    catch (e) { $('status').textContent = e.message; $('status').className = 'status err'; }
+  }
+
+  async function speichern() {
+    $('save').disabled = true;
+    try {
+      await quelle.speichern(plan);
+      gespeichert = clone(plan);
+      toast('Gespeichert – wird an die Thermostate übertragen');
+      render();
+      setTimeout(() => aktualisieren(false), 4000);
+    } catch (e) { toast('Speichern fehlgeschlagen: ' + e.message); render(); }
+  }
+  async function einlesen() {
+    if (dirty() && !confirm('Ungespeicherte Änderungen gehen verloren. Trotzdem einlesen?')) return;
+    if (!confirm('Den Plan durch die Wochenprogramme aus den Thermostaten ersetzen?')) return;
+    try { const ms = await quelle.einlesen(); if (ms > 1000) toast('Wird eingelesen – dauert etwa 20 Sekunden'); setTimeout(() => aktualisieren(true), ms); }
+    catch (e) { toast(e.message); }
+  }
+
+  $('save').onclick = speichern;
+  $('discard').onclick = () => { merken(); plan = clone(gespeichert); render(); };
+  $('undo').onclick = rueckgaengig;
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); rueckgaengig(); }
+  });
+  $('menuBtn').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle('open'); };
+  document.addEventListener('click', () => $('menu').classList.remove('open'));
+  $('mImport').onclick = einlesen;
+  $('mSync').onclick = async () => { try { await quelle.senden(); toast('Abgleich gestartet'); setTimeout(() => aktualisieren(false), OPENHAB ? 15000 : 3000); } catch (e) { toast(e.message); } };
+  $('mToken').onclick = () => { $('tokenCard').classList.add('show'); $('tokenInput').value = token; };
+  $('tokenSave').onclick = () => {
+    token = $('tokenInput').value.trim();
+    try { localStorage.setItem('heizplan_token', token); } catch (e) { /* nur für diese Sitzung */ }
+    aktualisieren(true);
+  };
+  window.addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  aktualisieren(true);
+  setInterval(() => { if (!document.hidden) aktualisieren(false); }, 15000);
+})();
+</script>
+</body>
+</html>

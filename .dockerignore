@@ -1,5 +1,6 @@
+test
+data
+*.md
 .git
 .github
-__pycache__
-*.pyc
 deploy

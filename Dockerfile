@@ -1,9 +1,13 @@
-FROM python:3.12-slim
+FROM node:22-alpine
+ENV NODE_ENV=production TZ=Europe/Berlin DATEN=/daten PORT=8080
+RUN apk add --no-cache tzdata
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-ARG APP_VERSION=dev
-ENV APP_VERSION=$APP_VERSION PYTHONUNBUFFERED=1
-EXPOSE 8033
-CMD ["gunicorn", "-b", "0.0.0.0:8033", "-w", "2", "app:app"]
+COPY package.json ./
+COPY server ./server
+COPY public ./public
+RUN mkdir -p /daten && chown node:node /daten
+USER node
+EXPOSE 8080
+VOLUME ["/daten"]
+HEALTHCHECK --interval=60s --timeout=5s CMD wget -qO- "http://127.0.0.1:${PORT}/gesund" || exit 1
+CMD ["node", "server/index.js"]
