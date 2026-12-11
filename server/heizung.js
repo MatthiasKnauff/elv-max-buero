@@ -131,24 +131,25 @@ class Heizung {
     }
     const alt = vorhanden ? vorhanden.raum : 0;
     const funk = !['cube', 'eco_taster'].includes(g.typ);
-    if (funk && alt && alt !== ziel) {
-      for (const p of this.geraeteVon(alt).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
-        await this._senden(P.partner(rf, alt, p.rf, p.typ, true));
-        await this._senden(P.partner(p.rf, alt, rf, g.typ, true));
-      }
-    }
-    if (funk && ziel && alt !== ziel) {
-      await this._senden(P.gruppeSetzen(rf, ziel));
-      for (const p of this.geraeteVon(ziel).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
-        await this._senden(P.partner(rf, ziel, p.rf, p.typ));
-        await this._senden(P.partner(p.rf, ziel, rf, g.typ));
-      }
-    }
+    const ich = { rf, name: (vorhanden && vorhanden.name) || name || g.serial };
+    const hinweise = [];
+    // Kopplungen mit anderen Geräten: gelingt eine nicht (z. B. Gerät außer Reichweite), ist das Gerät trotzdem im Raum –
+    // die Lücke wird gemeldet und lässt sich mit „Übernehmen“ später erneut senden
+    const koppeln = async (p, r, weg) => {
+      try {
+        await this._senden(P.partner(rf, r, p.rf, p.typ, weg), [ich]);
+        await this._senden(P.partner(p.rf, r, rf, g.typ, weg), [p]);
+      } catch (e) { hinweise.push(`${weg ? 'Lösen von' : 'Koppeln mit'} ${p.name}: ${e.message}`); }
+    };
+    if (funk && ziel && alt !== ziel) await this._senden(P.gruppeSetzen(rf, ziel), [ich]);   // das Gerät selbst muss es annehmen
+    if (funk && alt && alt !== ziel) for (const p of this.geraeteVon(alt).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) await koppeln(p, alt, true);
+    if (funk && ziel && alt !== ziel) for (const p of this.geraeteVon(ziel).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) await koppeln(p, ziel, false);
     const eintrag = { typ: g.typ, rf, serial: g.serial, name: (name && String(name).trim()) || g.name || this._standardName(g, raeume, ziel), raum: ziel };
     const geraete = vorhanden ? this.cube.geraete.map((x) => (x.rf === rf ? eintrag : x)) : [...this.cube.geraete, eintrag];
     await this._metaSchreiben(this._raeumeNeu(raeume, geraete), geraete);
     if (neu) { this.neue = this.neue.filter((x) => x.rf !== rf); this._schreib('neue-geraete.json', this.neue); }
-    this.log(`Gerät ${eintrag.name} (${rf}) → Raum ${ziel}`);
+    this.log(`Gerät ${eintrag.name} (${rf}) → Raum ${ziel}` + (hinweise.length ? ' – ' + hinweise.join('; ') : ''));
+    return { ok: true, hinweise };
   }
 
   _standardName(g, raeume, ziel) {
@@ -179,7 +180,7 @@ class Heizung {
     await this.cube.anlernenStopp();
     if (g && g.raum && g.typ !== 'eco_taster') {
       for (const p of this.geraeteVon(g.raum).filter((x) => x.rf !== rf && x.typ !== 'eco_taster')) {
-        try { await this._senden(P.partner(p.rf, g.raum, rf, g.typ, true)); } catch (e) { this.log('Partner nicht gelöst: ' + e.message); }
+        try { await this._senden(P.partner(p.rf, g.raum, rf, g.typ, true), [p]); } catch (e) { this.log('Partner nicht gelöst: ' + e.message); }
       }
     }
     await this.cube.senden(P.geraetLoeschen(rf));
@@ -200,10 +201,14 @@ class Heizung {
   }
 
   // ---------------------------------------------------------------- Bedienung
-  async _senden(befehl) {
+  /** Funkbefehl senden; geräte = betroffene Geräte (für eine verständliche Meldung, wenn der Cube ablehnt) */
+  async _senden(befehl, geraete = []) {
     const r = await this.cube.senden(befehl);
-    if (r.verworfen) throw new Error('Der Cube hat den Befehl wegen des Funk-Limits verworfen. Bitte in einigen Minuten erneut versuchen.');
-    return r;
+    if (!r.verworfen) return r;
+    if (r.duty >= 90) throw new Error(`Der Cube hat den Befehl verworfen: Funk-Limit erreicht (${r.duty} %). Bitte in einigen Minuten erneut versuchen.`);
+    const gestoert = geraete.filter((g) => (this.cube.live[g.rf] || {}).funkFehler).map((g) => g.name);
+    throw new Error(`Der Cube hat den Befehl an ${geraete.map((g) => g.name).join(' / ') || 'das Gerät'} nicht angenommen (Funk-Auslastung ${r.duty} %).`
+      + (gestoert.length ? ` ${gestoert.join(', ')} meldet einen Funkfehler – Batterie und Abstand zum Cube prüfen.` : ''));
   }
 
   _raumOderFehler(id) {

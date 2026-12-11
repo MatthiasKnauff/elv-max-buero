@@ -168,7 +168,7 @@ function gruppeSetzen(rf, raum) {
 function partner(rf, raum, partnerRf, partnerTyp, weg = false) {
   const t = TYPNR[partnerTyp];
   if (t === undefined) throw new Error('Unbekannter Gerätetyp ' + partnerTyp);
-  return sBefehl('0000' + (weg ? '21' : '20') + '000000' + pruefeRf(rf) + hex2(raum) + pruefeRf(partnerRf) + hex2(t));
+  return sBefehl('0000' + (weg ? '21' : '20') + '000000' + pruefeRf(rf) + '00' + pruefeRf(partnerRf) + hex2(t));   // Gruppe 00 wie FHEM
 }
 
 /** Gerät aus dem Cube entfernen (setzt es auf Werkseinstellung) – Antwort „A:“ */

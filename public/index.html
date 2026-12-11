@@ -448,6 +448,8 @@
     e.preventDefault(); const id = i.closest('[data-raum]').dataset.raum;
     i.blur(); ausfuehren(() => api(`/raum/${id}/name`, 'PUT', { name: i.value }), 'Raum umbenannt');
   });
+  // Ist das Gerät im Raum, aber eine Kopplung nicht durchgekommen, bleibt der Hinweis stehen (länger als die normale Meldung)
+  const kopplungsHinweis = (r) => { if (r && r.hinweise && r.hinweise.length) setTimeout(() => toast('Im Raum, aber nicht alles gekoppelt: ' + r.hinweise.join(' · '), true), 2500); };
   // Drag & Drop: Gerät → Raum (zuordnen) oder → „neuer Raum“; Raum → Raum (Reihenfolge)
   let zug = null, neuFuer = null;
   const tg = $('tab-geraete');
@@ -480,14 +482,14 @@
     }
     const g = zustand.geraete.find((x) => x.rf === was.rf);
     if (g && g.raum === Number(z.dataset.ablage)) return;
-    ausfuehren(() => api(`/geraet/${was.rf}/zuordnen`, 'POST', { raum: Number(z.dataset.ablage) }), 'Gerät zugeordnet – Funkbefehle gesendet');
+    ausfuehren(async () => kopplungsHinweis(await api(`/geraet/${was.rf}/zuordnen`, 'POST', { raum: Number(z.dataset.ablage) })), 'Gerät zugeordnet – Funkbefehle gesendet');
   });
   tg.addEventListener('keydown', (e) => {
     const i = e.target.closest('[data-neuziel]'); if (!i) return;
     if (e.key === 'Escape') { neuFuer = null; i.hidden = true; i.blur(); return; }
     if (e.key !== 'Enter' || !neuFuer || !i.value.trim()) return;
     e.preventDefault(); const rf = neuFuer; neuFuer = null; i.blur();
-    ausfuehren(() => api(`/geraet/${rf}/zuordnen`, 'POST', { neuerRaum: i.value.trim() }), 'Neuer Raum angelegt');
+    ausfuehren(async () => kopplungsHinweis(await api(`/geraet/${rf}/zuordnen`, 'POST', { neuerRaum: i.value.trim() })), 'Neuer Raum angelegt');
   });
   let entfernenFrage = null;
   $('tab-geraete').addEventListener('click', (e) => {
@@ -499,7 +501,7 @@
       const b = { name: box.querySelector('[data-name]').value.trim() };
       if (w && w.value === 'neu') b.neuerRaum = box.querySelector('[data-neuraum]').value.trim(); else if (w) b.raum = Number(w.value);
       if (w && w.value === 'neu' && !b.neuerRaum) { toast('Bitte einen Namen für den neuen Raum', true); return; }
-      ausfuehren(() => api(`/geraet/${z.dataset.zuordnen}/zuordnen`, 'POST', b), 'Gerät zugeordnet – Funkbefehle gesendet'); return;
+      ausfuehren(async () => { const r = await api(`/geraet/${z.dataset.zuordnen}/zuordnen`, 'POST', b); kopplungsHinweis(r); }, 'Gerät zugeordnet – Funkbefehle gesendet'); return;
     }
     const x = e.target.closest('[data-entfernen]');
     if (x) {   // zweimal klicken: erst fragen, dann entfernen
